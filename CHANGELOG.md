@@ -25,6 +25,29 @@ Hedef sürüm: 0.8.0 (CanFx 0.6.0 ile; önce Core yayınlanmalı).
   --source <kaynak>` (rapor iskeleti + projeye EmbeddedResource), `validate <dosya>` (çalışma zamanıyla aynı denetim,
   alt raporlar dahil), `preview <dosya>` (sahte veriyle HTML/PDF; `--count`, `--seed`, `--culture`, `--params`).
   `--lang` mesajların dilini seçer (Rider IDE'nin dilini verir).
+- Rider: **rapor tasarımcısı**. `.cfxreport` dosyası "Designer" sekmesinde açılır (JSON "Text" sekmesinde). Yerleşim
+  DevExpress son kullanıcı tasarımcısındaki gibi: üstte araç çubuğu (önizleme, PDF, denetim, bantlar, yakınlaştırma) ve
+  biçimlendirme çubuğu (yazı boyutu, kalın, italik, metin hizası, çoklu seçimde hizalama ve eşit boyut); solda Toolbox;
+  ortada cetvelli yüzey (daraltılabilir, açıklamalı bant şeritleri, noktalı ızgara, bağlı alanlar `[alan]`); sağda Field
+  List (alanlar, hesaplanmış alanlar, parametreler; sürükle-bırak, sağ tıkla ekle) / Report Explorer ve kategorili
+  Property Grid (nesne seçiciyle); altta Group and Sort (grup, sıralama, başlık/altlık) ve Errors (çift tık öğeyi seçer);
+  durum çubuğunda konum ve ölçü. Shift/Cmd ile ve çerçeveyle çoklu seçim, 1 mm ızgara (Alt: 0,1 mm), ok tuşları,
+  Cmd/Ctrl+D, Cmd/Ctrl+A. Her değişiklik tek geri alınabilir adım; değişiklikten sonra canfxgen ile denetlenir. Önizleme
+  sahte veriyle: HTML IDE içinde (JCEF), PDF tarayıcıda. Expression Editor (alanlar, fonksiyonlar, toplamalar, sayfa,
+  operatörler, parametreler; metne çift tık ve Property Grid'de "…" ile açılır). Seçili öğenin köşesindeki smart tag:
+  metin düzenleme, Summary (Sum/Count/Avg/Min/Max), Format, Can Grow / Word Wrap, Visible When; tabloda satır/sütun ekleme;
+  alt raporda rapor seçimi. Field List'te birden çok alan bırakılınca tablo oluşur (başlık bandında sütun başlıkları).
+  Kes / kopyala / yapıştır (Cmd/Ctrl+X/C/V, başka banda ya da rapora), araç çubuğunda geri al / yinele, yüzeyde sağ tıkla
+  Insert Band ve Delete Band.
+  Styles diyaloğu (adlı biçimler; yeniden adlandırma öğelere yansır, yüzey biçimi uygular) ve metin öğesinin smart
+  tag'inde Formatting Rules (koşul + biçim, sıralı; kuralı olan öğede "ƒ" işareti).
+  Report Explorer'da Styles düğümü (çift tık: Styles), Translations diyaloğu (metin × dil tablosu), başlık bandına tek alan
+  bırakılınca başlık metni, Property Grid'de kategorili / alfabetik görünüm, Chart öğesi (tür, kategori, seriler; smart tag),
+  rapor / biçim / öğe yazı tipi ailesi, Preview Excel.
+- canfxgen: `report preview --format xlsx|csv` ve `--fonts <klasör>` (varsayılan: rapor klasöründen yukarı ilk `Fonts`;
+  yazı tipleri PDF'e gömülür, bulunamazsa uyarı).
+- Şablon (Reporting): Persistence'ta `Reports/` (gömülü `.cfxreport`, `AddDocuments`) ve `Fonts/` (`AddFonts`), belge
+  önbelleği (`AddDocumentCache`); WebAPI'de rapor işleri (`AddReportJobs`: kuyruklu dışa aktarma, abonelikler).
 
 ### Düzeltildi
 
