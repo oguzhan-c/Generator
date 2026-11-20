@@ -24,7 +24,7 @@ internal sealed class Arguments
     private static readonly HashSet<string> ValueOptions = new(StringComparer.Ordinal)
     {
         "plural", "endpoint-method", "output", "database", "folder", "id", "count", "permit", "window", "partition-by", "data", "sample-kinds", "startup-mode",
-        "seed", "kinds", "start-id",
+        "seed", "kinds", "start-id", "source", "format", "culture", "lang", "params", "project",
     };
 
     private readonly Dictionary<string, string?> _options = new(StringComparer.OrdinalIgnoreCase);

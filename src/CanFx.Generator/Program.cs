@@ -20,7 +20,7 @@ try
     string? command = arguments.Positional(0);
     if (arguments.Flag("version"))
         command = "version";
-    if (arguments.Flag("help") && command is not "generate")
+    if (arguments.Flag("help") && command is not ("generate" or "report" or "reports"))
         command = "help";
 
     return command switch
@@ -38,6 +38,7 @@ try
         "database" or "db" => Database(arguments),
         "entities" => Entities(arguments),
         "features" => Features(arguments),
+        "report" or "reports" => ReportCommand(arguments),
         "version" => Print(Version()),
         "help" or null => Print(Help()),
         _ => Fail($"Bilinmeyen komut: {command}\n\n{Help()}", arguments.Json),
@@ -45,6 +46,11 @@ try
 }
 catch (GeneratorException exception)
 {
+    return Fail(exception.Message, args.Contains("--json"));
+}
+catch (CanFx.Reporting.ReportDefinitionException exception)
+{
+    // report validate/preview: rapor tanımı hatası (mesaj --lang dilinde)
     return Fail(exception.Message, args.Contains("--json"));
 }
 
@@ -246,6 +252,163 @@ int FakeData(Arguments a)
     if (a.Flag("preview") || a.Flag("dry-run"))
         return PrintPreview(a, layout, plan, title, warnings);
     return Report(a, layout, plan.Apply(force: true), title, warnings, new { entity.Name, state.Count, state.Seed });
+}
+
+// ================================================================ report (Rider rapor tasarımcısı)
+
+int ReportCommand(Arguments a)
+{
+    if (a.Flag("help") || a.Positional(1) is null)
+        return Print(ReportHelp());
+
+    // Mesajların dili: Rider eklentisi IDE'nin dilini verir (--lang en); yoksa makinenin dili.
+    if (a.Option("lang") is { Length: > 0 } lang)
+        System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(lang);
+
+    string? sub = a.Positional(1);
+    string start = a.Option("project") ?? (a.Positional(2) is { } target && File.Exists(target) ? target : Directory.GetCurrentDirectory());
+    string root = ReportDesigner.FindRoot(start);
+    switch (sub)
+    {
+        case "schema" or "sources":
+        {
+            IReadOnlyList<ReportSourceModel> sources = ReportDesigner.ReadSources(root);
+            if (a.Json)
+                return PrintJson(new { ok = true, root, sources });
+            if (sources.Count == 0)
+                Console.WriteLine("[ReportSource(\"ad\")] ile işaretli tip yok.");
+            foreach (ReportSourceModel source in sources)
+            {
+                Console.WriteLine($"{B(source.Name)} ({source.TypeName}){(source.Caption is null ? string.Empty : " " + source.Caption)}");
+                foreach (ReportFieldModel field in source.Fields)
+                    Console.WriteLine($"   {field.Name,-24} {field.Type.ToString().ToLowerInvariant(),-8} {Dim(field.Caption ?? string.Empty)}");
+            }
+
+            return 0;
+        }
+
+        case "list":
+        {
+            IReadOnlyList<ReportFileModel> reports = ReportDesigner.ListReports(root);
+            if (a.Json)
+                return PrintJson(new { ok = true, root, reports });
+            foreach (ReportFileModel report in reports)
+                Console.WriteLine($"{B(report.Name),-30} {report.DataSource,-16} {Dim(Path.GetRelativePath(root, report.Path))}");
+            return 0;
+        }
+
+        case "functions":
+        {
+            IReadOnlyList<CanFx.Reporting.ReportFunctionInfo> functions = CanFx.Reporting.ReportExpression.BuiltInFunctions;
+            if (a.Json)
+                return PrintJson(new { ok = true, functions });
+            foreach (CanFx.Reporting.ReportFunctionInfo function in functions)
+                Console.WriteLine($"   {function.Signature,-40} {Dim(function.Description)}");
+            return 0;
+        }
+
+        case "new":
+        {
+            string name = a.Positional(2) ?? throw new GeneratorException("Rapor adı gerekli: canfxgen report new Satislar --source sales");
+            IReadOnlyList<ReportSourceModel> sources = ReportDesigner.ReadSources(root);
+            if (sources.Count == 0)
+                throw new GeneratorException("[ReportSource(\"ad\")] ile işaretli veri kaynağı yok. Satır tipini işaretleyip tekrar dene.");
+            string sourceName = a.Option("source") ?? (sources.Count == 1 ? sources[0].Name : Select($"Hangi {G("veri kaynağı")}?", sources.Select(s => s.Name).ToList()));
+            ReportSourceModel source = sources.FirstOrDefault(s => string.Equals(s.Name, sourceName, StringComparison.OrdinalIgnoreCase))
+                ?? throw new GeneratorException($"'{sourceName}' veri kaynağı yok. Kaynaklar: {string.Join(", ", sources.Select(s => s.Name))}.");
+
+            GenerationPlan plan = ReportDesigner.PlanNewReport(root, name, source, a.Option("folder"));
+            string[] next = ["Raporları kaydet: services.AddCanReporting()...AddDocuments(typeof(<raporların projesindeki bir tip>).Assembly)"];
+            if (a.Flag("preview") || a.Flag("dry-run"))
+                return ReportPreviewPlan(a, root, plan, $"{name} raporu ({source.Name})", next);
+            IReadOnlyList<ChangeResult> results = plan.Apply(force: a.Flag("force"));
+            return ReportChanges(a, root, results, $"{name} raporu ({source.Name})", next);
+        }
+
+        case "validate":
+        {
+            string file = ReportFile(a);
+            IReadOnlyList<string> errors = ReportDesigner.Validate(root, file);
+            if (a.Json)
+                return PrintJson(new { ok = true, file, valid = errors.Count == 0, errors });
+            if (errors.Count == 0)
+                Console.WriteLine($"✅ {Path.GetFileName(file)}: hata yok.");
+            foreach (string error in errors)
+                Console.WriteLine(Warn("❌ " + error));
+            return errors.Count == 0 ? 0 : 1;
+        }
+
+        case "preview":
+        {
+            string file = ReportFile(a);
+            string format = a.Option("format") ?? "html";
+            if (format is not ("html" or "pdf"))
+                throw new GeneratorException($"--format html ya da pdf olmalı: {format}");
+            var options = new ReportPreviewOptions
+            {
+                Count = a.Option("count") is { } c ? int.TryParse(c, out int count) && count >= 0 ? count : throw new GeneratorException($"--count sıfır ya da pozitif olmalı: {c}") : 50,
+                Seed = a.Option("seed") is { } sd ? ulong.TryParse(sd, out ulong seed) ? seed : throw new GeneratorException($"--seed pozitif bir tam sayı olmalı: {sd}") : CanFx.FakeData.Fake.DefaultSeed,
+                Pdf = format == "pdf",
+                Culture = a.Option("culture"),
+                Output = a.Option("output"),
+                Parameters = ReportDesigner.ParseParameters(a.Option("params")),
+            };
+            ReportPreview preview = ReportDesigner.Preview(root, file, options);
+            if (a.Json)
+                return PrintJson(new { ok = true, preview.Path, preview.Pages, preview.Rows, preview.Warnings });
+            Console.WriteLine($"✅ {preview.Path} ({preview.Pages} sayfa, {preview.Rows} satır)");
+            foreach (string warning in preview.Warnings)
+                Console.WriteLine(Warn("⚠ " + warning));
+            return 0;
+        }
+
+        default:
+            return Fail($"Bilinmeyen rapor komutu: {sub}\n\n{ReportHelp()}", a.Json);
+    }
+
+    string ReportFile(Arguments args)
+    {
+        string file = args.Positional(2) ?? throw new GeneratorException("Rapor dosyası gerekli: canfxgen report validate Reports/Satislar.cfxreport");
+        return File.Exists(file) ? Path.GetFullPath(file) : throw new GeneratorException($"Dosya bulunamadı: {file}");
+    }
+}
+
+int PrintJson(object value)
+{
+    Console.WriteLine(JsonSerializer.Serialize(value, json));
+    return 0;
+}
+
+int ReportChanges(Arguments a, string root, IReadOnlyList<ChangeResult> results, string title, IReadOnlyList<string> warnings)
+{
+    bool failed = results.Any(r => r.Kind == ChangeKind.Failed);
+    if (a.Json)
+    {
+        Console.WriteLine(JsonSerializer.Serialize(new { ok = !failed, solution = root, warnings, changes = results }, json));
+        return failed ? 1 : 0;
+    }
+
+    Console.WriteLine(title);
+    foreach (ChangeResult result in results)
+        Console.WriteLine($"   {result.Kind,-11} {B(Path.GetRelativePath(root, result.Path))}{(result.Note is null ? string.Empty : Dim($"  ({result.Note})"))}");
+    foreach (string warning in warnings)
+        Console.WriteLine(Warn("⚠ " + warning));
+    return failed ? 1 : 0;
+}
+
+int ReportPreviewPlan(Arguments a, string root, GenerationPlan plan, string title, IReadOnlyList<string> warnings)
+{
+    IReadOnlyList<FilePreview> previews = plan.Preview(a.Flag("force"));
+    if (a.Json)
+    {
+        Console.WriteLine(JsonSerializer.Serialize(new { ok = true, solution = root, title, warnings, preview = previews }, json));
+        return 0;
+    }
+
+    Console.WriteLine(title);
+    foreach (FilePreview preview in previews)
+        Console.WriteLine($"   {preview.Kind,-11} {B(Path.GetRelativePath(root, preview.Path))}");
+    return 0;
 }
 
 // ================================================================ enable / disable
@@ -794,6 +957,7 @@ static string Help() => """
     KOMUTLAR:
         new [Ad]                  CanFx şablonuyla yeni çözüm (veritabanı ve özellikler sorulur)
         generate (g)              Kod üret: crud, command, query, dynamic-query (canfxgen generate --help)
+        report                    Rapor tasarımcısı (Rider eklentisi de bunu kullanır; canfxgen report --help)
         add / remove feature <Ad> Şablon özelliğini sonradan ekler / çıkarır: redis, search, event-bus, hangfire,
                                   file-storage, realtime, sms, open-telemetry, postman, audit-trail, settings,
                                   reporting, otp, email-two-factor, passkey, external-login, multi-tenancy, resilience
@@ -822,6 +986,32 @@ static string Help() => """
             --json                Makine okunur çıktı, soru sorulmaz (IDE eklentileri için)
         -h, --help                Yardım
         -v, --version             Sürüm
+    """;
+
+static string ReportHelp() => """
+    canfxgen report — belge raporları (.cfxreport) için tasarım komutları
+
+    ÖRNEKLER:
+        canfxgen report schema
+        canfxgen report new Satislar --source sales
+        canfxgen report validate src/Shop.Persistence/Reports/Satislar.cfxreport
+        canfxgen report preview src/Shop.Persistence/Reports/Satislar.cfxreport --count 100 --format pdf --culture en-US
+
+    KOMUTLAR:
+        schema                    [ReportSource("ad")] ile işaretli satır tipleri ve alanları (kod derlenmeden okunur)
+        list                      Çözümdeki .cfxreport dosyaları
+        functions                 İfade fonksiyonları (ifade editörünün otomatik tamamlaması)
+        new <Ad> --source <kaynak>  Yeni rapor iskeleti (başlık, sütunlar, Sayfa X / Y). Klasör: --folder (varsayılan
+                                  Persistence/Reports); projeye EmbeddedResource satırı eklenir. --preview, --force
+        validate <dosya>          Bütün hatalar (çalışma zamanıyla aynı denetim; alt raporlar dahil)
+        preview <dosya>           Sahte veriyle önizleme (alan adından tür tahmini, CanFx.FakeData): --count <N> (50),
+                                  --seed <N>, --format html|pdf, --culture <kültür>, --output <dosya>,
+                                  --params "baslangic=2025-01-01; ulke=TR"
+
+    ORTAK:
+        --project <klasör>        Çözüm (varsayılan: dosyanın ya da çalışılan klasörün çözümü)
+        --lang <dil>              Mesajların dili (tr, en); Rider eklentisi IDE'nin dilini verir
+        --json                    Makine okunur çıktı
     """;
 
 static string GenerateHelp() => """

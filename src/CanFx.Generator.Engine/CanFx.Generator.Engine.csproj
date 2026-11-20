@@ -15,6 +15,8 @@
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
     <!-- Sahte veri (generate fake-data): değerler üretim anında CanFx.FakeData ile hesaplanır, dosyaya sabit olarak yazılır. -->
     <PackageReference Include="CanFx.FakeData" />
+    <!-- Rapor tasarımcısı (report validate / preview): çalışma zamanıyla aynı motor. -->
+    <PackageReference Include="CanFx.Reporting.Documents" />
   </ItemGroup>
 
   <ItemGroup>

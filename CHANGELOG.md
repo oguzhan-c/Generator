@@ -20,6 +20,11 @@ Hedef sürüm: 0.8.0 (CanFx 0.6.0 ile; önce Core yayınlanmalı).
   (`--kinds-list`). `{X}Id` ilişkileri (ya da navigation'ın adı + Id: `VariantId` + `ProductVariant Variant`) X'in sahte kayıtlarından seçilir; kendine bağlı alan (`ParentId`) boş kalır. Uzunluk sabitleri (`NameMaxLength`) ve
   benzersiz index'ler dikkate alınır. `--count`, `--seed`, `--start-id`, `--describe` (önizleme kayıtları), `--remove`.
 - Rider: **Fake Data...** (entity): kayıt sayısı, tohum, alan başına tür; seçilen ayarlarla örnek kayıt önizlemesi.
+- canfxgen: `report` komutları (Rider rapor tasarımcısının arka ucu): `schema` (`[ReportSource]` ile işaretli satır
+  tipleri ve alanları, kod derlenmeden), `list` (.cfxreport dosyaları), `functions` (ifade fonksiyonları), `new <Ad>
+  --source <kaynak>` (rapor iskeleti + projeye EmbeddedResource), `validate <dosya>` (çalışma zamanıyla aynı denetim,
+  alt raporlar dahil), `preview <dosya>` (sahte veriyle HTML/PDF; `--count`, `--seed`, `--culture`, `--params`).
+  `--lang` mesajların dilini seçer (Rider IDE'nin dilini verir).
 
 ### Düzeltildi
 
