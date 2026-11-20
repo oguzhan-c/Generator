@@ -13,6 +13,25 @@ CanFx çözümünde sağ tık (Solution Explorer ya da editör) → **CanFx** al
 | **Migrations** → Add Migration / Update Database / Remove Last Migration | Çözümün herhangi bir yeri | `migration add` / `update` / `remove` (Persistence + WebAPI kendiliğinden; ilk migration'da StartupMode = Migrate seçeneği) |
 | **Features** | Çözümün herhangi bir yeri | `add` / `remove feature` (önizlemeli) |
 
+**Rapor tasarımcısı:** `.cfxreport` dosyası açılınca **Designer** sekmesi gelir (JSON **Text** sekmesinde kalır).
+
+- Solda veri kaynağının alanları (`[ReportSource]` ile işaretli satır tipi, `report schema`) ve araç kutusu: tuvale sürükle
+  ya da çift tıkla (seçili banda eklenir).
+- Tuvalde: seç, taşı, sağ alt köşeden boyutlandır (1 mm ızgara, Alt ile 0,1 mm), bant yüksekliği için bandın alt kenarı,
+  ok tuşları (Shift: 5 mm, Alt: 0,1 mm), Sil, Cmd/Ctrl+D çoğalt, sağ tık menüsü, metne çift tık.
+- Expression Editor: metne çift tık ya da özellikteki "…" düğmesi (alanlar, fonksiyonlar, toplamalar, parametreler).
+- Smart tag (seçili öğenin sağ üst köşesi): Summary, Format, Can Grow, Word Wrap, Visible When; tabloda satır/sütun ekle.
+- Field List'te birden çok alan seçip bırak: tablo oluşur; başlık bandına bırakılırsa sütun başlıkları.
+- Kes / kopyala / yapıştır (Cmd/Ctrl+X/C/V), geri al / yinele düğmeleri; yüzeyde sağ tık: Insert Band, Delete Band.
+- Styles… (araç çubuğu): adlı biçimler. Smart tag → Formatting Rules…: koşullu biçim (ör. `RowNumber() % 2 = 0`).
+- Translations… (araç çubuğu): rapordaki metinler × diller tablosu. Report Explorer'da Styles düğümü.
+- Chart öğesi (Toolbox): tür, kategori ifadesi, seriler (`Sum([amount]) as Tutar; Count()`); smart tag'de tür ve kategori.
+- Yazı tipi: rapor `Font family`, biçim ve öğede `Font family`; önizleme projedeki `Fonts` klasörünü kullanır.
+- Preview Excel: sahte veriyle .xlsx (sistemin uygulamasında açılır).
+- Sağda seçime göre özellikler: öğe; bant (ve grup bandıysa grubun ifadesi, sırası); seçim yoksa rapor ve sayfa.
+- Araç çubuğu: Preview (sahte veriyle HTML, IDE içinde), Preview PDF, Validate, Bands (bant ve grup ekle/kaldır), yakınlaştır.
+- Her değişiklik dosyaya geri alınabilir tek adım olarak yazılır (Cmd/Ctrl+Z); denetim kendiliğinden çalışır, hatalar altta.
+
 Var olan dosyaları değiştiren eylemler önce değişiklikleri (+/− satır farkı ve uyarılar) gösterir; **Apply** ile uygulanır.
 
 Eklenti yalnızca arayüzdür: kodu `canfxgen` komut satırı aracı üretir (`--json` ile çağrılır). Önce aracı kur:

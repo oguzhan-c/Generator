@@ -1,0 +1,1001 @@
+// ReportCanvas.kt: Tasarım yüzeyi: cetveller, bant şeritleri, öğeler; seçme (çoklu), taşıma, boyutlandırma, hizalama, sürükle-bırak.
+package com.canfx.canfxgen.report
+
+import com.canfx.canfxgen.Json
+import com.intellij.openapi.ide.CopyPasteManager
+import com.intellij.ui.JBColor
+import com.intellij.util.ui.JBUI
+import com.intellij.util.ui.UIUtil
+import java.awt.BasicStroke
+import java.awt.Color
+import java.awt.Cursor
+import java.awt.Dimension
+import java.awt.Font
+import java.awt.Graphics
+import java.awt.Graphics2D
+import java.awt.Point
+import java.awt.Rectangle
+import java.awt.RenderingHints
+import java.awt.datatransfer.DataFlavor
+import java.awt.datatransfer.StringSelection
+import java.awt.event.ActionEvent
+import java.awt.event.InputEvent
+import java.awt.event.KeyEvent
+import java.awt.event.MouseAdapter
+import java.awt.event.MouseEvent
+import java.awt.geom.Line2D
+import javax.swing.AbstractAction
+import javax.swing.JComponent
+import javax.swing.JMenu
+import javax.swing.JMenuItem
+import javax.swing.JPanel
+import javax.swing.JPopupMenu
+import javax.swing.KeyStroke
+import javax.swing.TransferHandler
+
+/** Yüzeyin dış dünyayla bağı (düzenleyici paneli). */
+internal interface ReportCanvasHost {
+    val model: ReportModel?
+
+    /** Ağaç değişti: dosyaya yazılır (geri alınabilir tek adım). */
+    fun changed(name: String)
+
+    /** Seçim değişti: özellik paneli, gezgin ve durum çubuğu yenilenir. */
+    fun selectionChanged()
+
+    /** Metin öğesinin metnini düzenle (çift tık). */
+    fun editText(item: MutableMap<String, Any?>)
+
+    /** Durum çubuğu metni (seçili öğe, konum ve ölçü). */
+    fun status(text: String)
+
+    /** Öğenin smart tag menüsü (DevExpress'teki köşe oku: sık kullanılan ayarlar). */
+    fun smartTag(item: MutableMap<String, Any?>, x: Int, y: Int)
+}
+
+/** Hizalama işlemleri (çoklu seçim; ilk seçilen öğe ölçüt). */
+internal enum class AlignKind { Lefts, Centers, Rights, Tops, Middles, Bottoms, SameWidth, SameHeight, SameSize, CenterInBand }
+
+/**
+ * Raporun bantları ve öğeleri (DevExpress tasarımcısındaki yüzey gibi): üstte ve solda mm cetveli, her bandın üstünde
+ * daraltılabilir başlık şeridi (ad + ne zaman basıldığı), noktalı ızgara. Ölçüler modelde mm; ekranda [zoom] ile piksel.
+ * Taşıma ve boyutlandırma 1 mm ızgaraya oturur (Alt: 0,1 mm). Shift/Cmd ile çoklu seçim, boş alanda sürükleyerek
+ * çerçeveyle seçim. Değişiklik fare bırakılınca tek adım olarak kaydedilir.
+ */
+internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
+    var zoom = 1.25
+        set(value) {
+            field = value.coerceIn(0.5, 3.0)
+            revalidate()
+            repaint()
+        }
+
+    /** Seçili bant ([BandRef.slot]); öğe seçimi bu bandın içinde. */
+    var selectedSlot: String? = null
+        private set
+
+    /** Seçili öğeler (son seçilen birincil: boyutlandırma ve özellikler onun). */
+    val selection: MutableList<MutableMap<String, Any?>> = ArrayList()
+
+    val selectedItem: MutableMap<String, Any?>? get() = selection.lastOrNull()
+
+    /** Dosya okunamıyorsa yüzeyde gösterilen hata. */
+    var error: String? = null
+        set(value) {
+            field = value
+            repaint()
+        }
+
+    /** Daraltılmış bantlar (yalnızca görünüm; dosyaya yazılmaz). */
+    private val collapsed = HashSet<String>()
+
+    private enum class Mode { None, Move, Resize, BandHeight, Marquee }
+
+    private data class BandLayout(val ref: BandRef, val headerTop: Int, val top: Int, val height: Int)
+
+    private var mode = Mode.None
+    private var copiedFrom: String? = null
+    private var dragStart = Point()
+    private var dragNow = Point()
+    private var originals: Map<MutableMap<String, Any?>, DoubleArray> = emptyMap()
+    private var bandOriginal = 0.0
+    private var dragged = false
+
+    init {
+        background = JBColor(Color(0xE4E6EB), Color(0x2B2D30))
+        isFocusable = true
+        val mouse = object : MouseAdapter() {
+            override fun mousePressed(e: MouseEvent) = press(e)
+            override fun mouseDragged(e: MouseEvent) = drag(e)
+            override fun mouseReleased(e: MouseEvent) = release(e)
+            override fun mouseMoved(e: MouseEvent) = hover(e)
+            override fun mouseClicked(e: MouseEvent) {
+                if (e.clickCount == 2 && e.button == MouseEvent.BUTTON1) selectedItem?.takeIf { it.text("type") == "text" }?.let(host::editText)
+            }
+        }
+        addMouseListener(mouse)
+        addMouseMotionListener(mouse)
+        transferHandler = DropHandler()
+        keys()
+    }
+
+    private val ruler = JBUI.scale(20)
+    private val left get() = ruler + JBUI.scale(12)
+    private val headerHeight = JBUI.scale(20)
+    private val gap = JBUI.scale(2)
+
+    private val pxPerMm: Double get() = zoom * 96.0 / 25.4
+
+    private fun px(mm: Double): Int = Math.round(mm * pxPerMm).toInt()
+
+    private fun toMm(px: Int): Double = px / pxPerMm
+
+    private fun layouts(): List<BandLayout> {
+        val model = host.model ?: return emptyList()
+        var y = ruler + JBUI.scale(8)
+        return model.bands().map { ref ->
+            val height = if (ref.slot in collapsed) 0 else maxOf(px(ref.band.num("height", 10.0)), JBUI.scale(3))
+            val layout = BandLayout(ref, y, y + headerHeight, height)
+            y += headerHeight + height + gap
+            layout
+        }
+    }
+
+    override fun getPreferredSize(): Dimension {
+        val model = host.model ?: return Dimension(600, 400)
+        val last = layouts().lastOrNull()
+        return Dimension(left + px(model.contentWidth) + JBUI.scale(40), (last?.let { it.top + it.height } ?: 0) + JBUI.scale(40))
+    }
+
+    fun select(slot: String?, item: MutableMap<String, Any?>?) {
+        selectedSlot = slot
+        selection.clear()
+        item?.let(selection::add)
+        afterSelection()
+    }
+
+    private fun afterSelection() {
+        host.selectionChanged()
+        updateStatus()
+        repaint()
+    }
+
+    /** Dosya yeniden okununca: seçim bant + sıra numaralarıyla geri getirilir. */
+    fun reselect(slot: String?, indexes: List<Int>) {
+        val band = slot?.let { host.model?.band(it) }
+        selectedSlot = band?.slot
+        selection.clear()
+        if (band != null) indexes.mapNotNull { ReportModel.items(band.band).getOrNull(it).mutableObj() }.forEach(selection::add)
+        afterSelection()
+    }
+
+    val selectedIndexes: List<Int>
+        get() {
+            val band = selectedSlot?.let { host.model?.band(it) } ?: return emptyList()
+            val items = ReportModel.items(band.band)
+            return selection.map { s -> items.indexOfFirst { it === s } }.filter { it >= 0 }
+        }
+
+    fun toggleCollapsed(slot: String) {
+        if (!collapsed.add(slot)) collapsed.remove(slot)
+        revalidate()
+        repaint()
+    }
+
+    // ============================================================ çizim
+
+    override fun paintComponent(g: Graphics) {
+        super.paintComponent(g)
+        val g2 = g as Graphics2D
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+        g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
+
+        error?.let {
+            g2.color = JBColor.RED
+            g2.font = UIUtil.getLabelFont()
+            g2.drawString("The file cannot be shown: $it", left, JBUI.scale(40))
+            g2.drawString("Fix it in the Text tab.", left, JBUI.scale(60))
+            return
+        }
+
+        val model = host.model ?: return
+        val width = px(model.contentWidth)
+        val layouts = layouts()
+        for (layout in layouts) {
+            paintBandHeader(g2, layout, width)
+            if (layout.height == 0) continue
+
+            // Kağıt, ızgara, kenar çizgileri
+            g2.color = Color.WHITE
+            g2.fillRect(left, layout.top, width, layout.height)
+            layout.ref.band.text("background")?.let(::color)?.let {
+                g2.color = it
+                g2.fillRect(left, layout.top, width, layout.height)
+            }
+            grid(g2, layout, width)
+            g2.color = JBColor(Color(0xC4C8D0), Color(0xC4C8D0))
+            g2.drawRect(left, layout.top, width, layout.height)
+
+            val clip = g2.clip
+            g2.clipRect(left, layout.top, width + 1, layout.height + 1)
+            for (item in ReportModel.items(layout.ref.band).mapNotNull { it.mutableObj() })
+                paintItem(g2, item, layout)
+            g2.clip = clip
+
+            if (layout.ref.slot == selectedSlot) selection.forEach { paintSelection(g2, it, layout, primary = it === selectedItem) }
+        }
+
+        if (mode == Mode.Marquee && dragged) {
+            val r = Rectangle(dragStart).apply { add(dragNow) }
+            g2.color = JBColor(Color(0x2F7BEE, false), Color(0x4A8FF5, false))
+            g2.stroke = BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, floatArrayOf(3f, 3f), 0f)
+            g2.draw(r)
+            g2.stroke = BasicStroke(1f)
+        }
+
+        paintRulers(g2, layouts, width)
+    }
+
+    /** DevExpress'teki bant şeridi: ▼/▶ daralt, renkli simge, ad ve ne zaman basıldığı. */
+    private fun paintBandHeader(g2: Graphics2D, layout: BandLayout, width: Int) {
+        val selectedBand = layout.ref.slot == selectedSlot && selection.isEmpty()
+        g2.color = if (selectedBand) JBColor(Color(0xCFE0F8), Color(0x2F4A6B)) else JBColor(Color(0xF0F1F4), Color(0x3A3D41))
+        g2.fillRect(left, layout.headerTop, width, headerHeight)
+        g2.color = JBColor(Color(0xC4C8D0), Color(0x55585D))
+        g2.drawRect(left, layout.headerTop, width, headerHeight)
+
+        val mid = layout.headerTop + headerHeight / 2
+        g2.color = JBColor(Color(0x6B7280), Color(0xA0A4AA))
+        g2.font = UIUtil.getLabelFont().deriveFont(Font.PLAIN, JBUI.scale(10).toFloat())
+        g2.drawString(if (layout.height == 0) "▶" else "▼", left + JBUI.scale(5), mid + JBUI.scale(4))
+        g2.color = bandColor(layout.ref.slot)
+        g2.fillRect(left + JBUI.scale(18), mid - JBUI.scale(5), JBUI.scale(10), JBUI.scale(10))
+
+        g2.font = UIUtil.getLabelFont().deriveFont(Font.BOLD, JBUI.scale(11).toFloat())
+        g2.color = JBColor(Color(0x30343B), Color(0xDDDDDD))
+        val x = left + JBUI.scale(34)
+        g2.drawString(layout.ref.label, x, mid + JBUI.scale(4))
+        val labelWidth = g2.fontMetrics.stringWidth(layout.ref.label)
+        g2.font = UIUtil.getLabelFont().deriveFont(Font.PLAIN, JBUI.scale(10).toFloat())
+        g2.color = JBColor(Color(0x7A808A), Color(0x9A9EA5))
+        g2.drawString(describe(layout.ref) + flags(layout.ref.band), x + labelWidth + JBUI.scale(8), mid + JBUI.scale(4))
+    }
+
+    private fun describe(ref: BandRef): String = when {
+        ref.slot == "reportHeader" -> "[once, at the start]"
+        ref.slot == "pageHeader" -> "[on every page]"
+        ref.slot == "detail" -> "[once per row]"
+        ref.slot == "reportFooter" -> "[once, at the end: totals]"
+        ref.slot == "pageFooter" -> "[at the bottom of every page]"
+        ref.slot == "noData" -> "[when there are no rows]"
+        ref.slot.endsWith(".header") -> "[when the group value changes]"
+        ref.slot.endsWith(".footer") -> "[after each group: group totals]"
+        else -> ""
+    }
+
+    private fun flags(band: Map<String, Any?>): String = buildList {
+        if (!band.flag("keepTogether", true)) add("can break")
+        if (band.flag("pageBreakBefore")) add("new page before")
+        if (band.flag("pageBreakAfter")) add("new page after")
+        band.text("visible")?.takeIf { it.isNotBlank() }?.let { add("visible if $it") }
+    }.let { if (it.isEmpty()) "" else "  · " + it.joinToString(" · ") }
+
+    private fun bandColor(slot: String): Color = when {
+        slot == "detail" -> JBColor(Color(0x3B82F6), Color(0x3B82F6))
+        slot.startsWith("groups") -> JBColor(Color(0xF59E0B), Color(0xF59E0B))
+        slot.startsWith("page") -> JBColor(Color(0x8B5CF6), Color(0x8B5CF6))
+        slot == "noData" -> JBColor(Color(0x9CA3AF), Color(0x9CA3AF))
+        else -> JBColor(Color(0x10B981), Color(0x10B981))
+    }
+
+    private fun grid(g2: Graphics2D, layout: BandLayout, width: Int) {
+        val step = if (zoom >= 1.0) 5.0 else 10.0
+        g2.color = JBColor(Color(0xD5D9E0), Color(0xD5D9E0))
+        var y = 0.0
+        while (px(y) <= layout.height) {
+            var x = 0.0
+            while (px(x) <= width) {
+                g2.fillRect(left + px(x), layout.top + px(y), 1, 1)
+                x += step
+            }
+            y += step
+        }
+    }
+
+    /** Üstte ve solda mm cetveli; seçili öğenin aralığı mavi. */
+    private fun paintRulers(g2: Graphics2D, layouts: List<BandLayout>, width: Int) {
+        val visible = visibleRect
+        val rulerColor = JBColor(Color(0xF7F8FA), Color(0x313338))
+        val tick = JBColor(Color(0x8A8F98), Color(0x8A8F98))
+        g2.font = UIUtil.getLabelFont().deriveFont(Font.PLAIN, JBUI.scale(9).toFloat())
+
+        // Üst cetvel (kaydırınca üstte kalır)
+        val top = visible.y
+        g2.color = rulerColor
+        g2.fillRect(visible.x, top, visible.width, ruler)
+        selectionRange()?.let { (from, to) ->
+            g2.color = JBColor(Color(0xBFD6F8), Color(0x2F4A6B))
+            g2.fillRect(left + px(from), top, maxOf(1, px(to - from)), ruler)
+        }
+        g2.color = tick
+        var mm = 0
+        while (px(mm.toDouble()) <= width) {
+            val x = left + px(mm.toDouble())
+            val length = when { mm % 10 == 0 -> ruler / 2; mm % 5 == 0 -> ruler / 3; else -> ruler / 6 }
+            if (zoom >= 1.0 || mm % 5 == 0) g2.drawLine(x, top + ruler - length, x, top + ruler)
+            if (mm % 10 == 0 && mm > 0) g2.drawString((mm / 10).toString(), x + JBUI.scale(2), top + JBUI.scale(10))
+            mm++
+        }
+        g2.drawLine(visible.x, top + ruler, visible.x + visible.width, top + ruler)
+
+        // Sol cetvel: her bandın kendi 0'ı
+        val x0 = visible.x
+        g2.color = rulerColor
+        g2.fillRect(x0, top + ruler, ruler, visible.height)
+        g2.color = tick
+        for (layout in layouts) {
+            if (layout.height == 0) continue
+            var y = 0
+            while (px(y.toDouble()) <= layout.height) {
+                val py = layout.top + px(y.toDouble())
+                if (py > top + ruler) {
+                    val length = when { y % 10 == 0 -> ruler / 2; y % 5 == 0 -> ruler / 3; else -> ruler / 6 }
+                    if (zoom >= 1.0 || y % 5 == 0) g2.drawLine(x0 + ruler - length, py, x0 + ruler, py)
+                }
+                y++
+            }
+        }
+        g2.drawLine(x0 + ruler, top + ruler, x0 + ruler, top + visible.height)
+        g2.color = rulerColor
+        g2.fillRect(x0, top, ruler, ruler)
+    }
+
+    private fun selectionRange(): Pair<Double, Double>? {
+        if (selection.isEmpty()) return null
+        return selection.minOf { it.num("x") } to selection.maxOf { it.num("x") + it.num("width", 30.0) }
+    }
+
+    private fun bounds(item: Map<String, Any?>, layout: BandLayout): Rectangle =
+        Rectangle(left + px(item.num("x")), layout.top + px(item.num("y")), maxOf(px(item.num("width", 30.0)), 1), px(item.num("height", 6.0)))
+
+    private fun paintItem(g2: Graphics2D, item: Map<String, Any?>, layout: BandLayout) {
+        val r = bounds(item, layout)
+        when (item.text("type")) {
+            "line" -> {
+                g2.color = color(item.text("color")) ?: Color.BLACK
+                g2.stroke = BasicStroke(maxOf(1f, (item.num("thickness", 0.5) * zoom * 96 / 72).toFloat()))
+                g2.draw(Line2D.Double(r.x.toDouble(), r.y.toDouble(), (r.x + r.width).toDouble(), (r.y + r.height).toDouble()))
+                g2.stroke = BasicStroke(1f)
+            }
+            "rectangle" -> {
+                color(item.text("fill"))?.let { g2.color = it; g2.fillRect(r.x, r.y, r.width, r.height) }
+                g2.color = color(item.text("borderColor")) ?: Color.BLACK
+                if (item.num("borderWidth", 0.5) > 0) g2.drawRect(r.x, r.y, r.width, r.height)
+            }
+            "table" -> paintTable(g2, item, r)
+            "matrix" -> placeholder(g2, r, "Matrix", matrixSummary(item))
+            "chart" -> paintChart(g2, item, r)
+            "subreport" -> placeholder(g2, r, "Subreport", item.text("reportName")?.takeIf { it.isNotBlank() } ?: if (item["report"] != null) "(inline report)" else "(choose a report)")
+            else -> paintText(g2, item, r)
+        }
+    }
+
+    /** Öğenin değerleri, adlı biçimin (styles) değerleri altında: yüzey çalışma zamanı gibi görünsün. */
+    private fun styled(item: Map<String, Any?>): Map<String, Any?> {
+        val style = item.text("style")?.let { name ->
+            host.model?.root?.get("styles").mutableObj()?.entries?.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value.mutableObj()
+        } ?: return item
+        return LinkedHashMap(style).apply { item.forEach { (k, value) -> if (value != null) put(k, value) } }
+    }
+
+    private fun paintText(g2: Graphics2D, item: Map<String, Any?>, r: Rectangle) {
+        val v = styled(item)
+        color(v.text("background"))?.let { g2.color = it; g2.fillRect(r.x, r.y, r.width, r.height) }
+        val border = (v["borderWidth"] as? Number)?.toDouble()?.let { it > 0 } ?: false
+        if (border) {
+            g2.color = color(v.text("borderColor")) ?: Color.BLACK
+            g2.drawRect(r.x, r.y, r.width, r.height)
+        } else {
+            g2.color = JBColor(Color(0xB9BEC7), Color(0xB9BEC7))
+            g2.stroke = BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, floatArrayOf(2f, 2f), 0f)
+            g2.drawRect(r.x, r.y, r.width, r.height)
+            g2.stroke = BasicStroke(1f)
+        }
+        val text = item.text("text") ?: ""
+        val style = (if (v.flag("bold")) Font.BOLD else 0) or (if (v.flag("italic")) Font.ITALIC else 0)
+        val bound = BOUND_FIELD.containsMatchIn(text)
+        drawText(g2, display(text), r, v.num("fontSize", 9.0), style, v.text("align") ?: "Left", color(v.text("color")) ?: Color.BLACK)
+        if (item["rules"].mutableArr()?.isNotEmpty() == true) {
+            // Biçimlendirme kuralı işareti (sol alt)
+            g2.color = JBColor(Color(0x8A5CF6), Color(0xA78BFA))
+            g2.font = Font(Font.SANS_SERIF, Font.BOLD, JBUI.scale(9))
+            g2.drawString("ƒ", r.x + JBUI.scale(2), r.y + r.height - JBUI.scale(2))
+        }
+        if (bound) {
+            // Bağlı alan işareti (DevExpress'teki sarı köşe)
+            g2.color = JBColor(Color(0xE5B23A), Color(0xE5B23A))
+            val size = JBUI.scale(6)
+            g2.fillRect(r.x + r.width - size, r.y, size, size)
+        }
+    }
+
+    private fun paintTable(g2: Graphics2D, item: Map<String, Any?>, r: Rectangle) {
+        val columns = item["columns"].mutableArr()?.mapNotNull { (it as? Number)?.toDouble() }?.takeIf { it.isNotEmpty() } ?: listOf(item.num("width", 60.0))
+        val scale = minOf(1.0, item.num("width", 60.0) / columns.sum())
+        var y = r.y
+        for (row in item["rows"].mutableArr().orEmpty().mapNotNull { it.mutableObj() }) {
+            val height = px(row.num("height", 6.0))
+            val header = row.flag("header")
+            color(row.text("background"))?.let { g2.color = it; g2.fillRect(r.x, y, r.width, height) }
+            if (header) { g2.color = JBColor(Color(0xEEF1F5), Color(0xEEF1F5)); g2.fillRect(r.x, y, r.width, height) }
+            var x = r.x
+            var column = 0
+            for (cell in row["cells"].mutableArr().orEmpty().mapNotNull { it.mutableObj() }) {
+                val span = maxOf(1, cell.num("colSpan", 1.0).toInt())
+                val w = px(columns.drop(column).take(span).sum() * scale)
+                g2.color = Color(0x404040)
+                g2.drawRect(x, y, w, height)
+                drawText(g2, display(cell.text("text") ?: ""), Rectangle(x, y, w, height), item.num("fontSize", 9.0), if (header || row.flag("bold")) Font.BOLD else 0, cell.text("align") ?: "Left", Color.BLACK)
+                x += w
+                column += span
+            }
+            if (row.flag("repeat")) {
+                g2.color = JBColor(Color(0x1F5FAF), Color(0x1F5FAF))
+                g2.font = g2.font.deriveFont(JBUI.scale(9).toFloat())
+                g2.drawString("↻ per row", r.x + r.width + JBUI.scale(3), y + height - JBUI.scale(3))
+            }
+            y += height
+        }
+    }
+
+    private fun matrixSummary(item: Map<String, Any?>): String {
+        fun names(key: String) = item[key].mutableArr().orEmpty().mapNotNull { it.mutableObj()?.text("field") }.joinToString(", ").ifEmpty { "-" }
+        val measures = item["measures"].mutableArr().orEmpty().mapNotNull { it.mutableObj() }
+            .joinToString(", ") { "${it.text("aggregate") ?: "Count"}(${it.text("field") ?: ""})" }.ifEmpty { "Count()" }
+        return "rows: ${names("rows")}  ×  columns: ${names("columns")}  ·  $measures"
+    }
+
+    /** Grafik: türüne göre örnek çizim + başlık ve kategori/seri özeti. */
+    private fun paintChart(g2: Graphics2D, item: Map<String, Any?>, r: Rectangle) {
+        g2.color = JBColor(Color(0xFAFBFC), Color(0x2B2D30))
+        g2.fillRect(r.x, r.y, r.width, r.height)
+        g2.color = JBColor(Color(0xB9BEC7), Color(0x5A5D63))
+        g2.drawRect(r.x, r.y, r.width, r.height)
+        val palette = listOf(Color(0x4E79A7), Color(0xF28E2B), Color(0xE15759), Color(0x76B7B2), Color(0x59A14F))
+        val inner = Rectangle(r.x + r.width / 8, r.y + r.height / 5, r.width * 3 / 4, r.height * 3 / 5)
+        val values = listOf(0.55, 0.85, 0.4, 0.7, 0.3)
+        when (item.text("kind") ?: "Column") {
+            "Pie", "Doughnut" -> {
+                val size = minOf(inner.width, inner.height)
+                var angle = 90
+                values.forEachIndexed { i, v ->
+                    val sweep = if (i == values.lastIndex) 450 - angle else (v / values.sum() * 360).toInt()
+                    g2.color = palette[i]
+                    g2.fillArc(inner.x + (inner.width - size) / 2, inner.y + (inner.height - size) / 2, size, size, angle, -sweep)
+                    angle -= sweep
+                }
+                if (item.text("kind") == "Doughnut") {
+                    g2.color = JBColor(Color(0xFAFBFC), Color(0x2B2D30))
+                    g2.fillOval(inner.x + (inner.width - size / 2) / 2, inner.y + (inner.height - size / 2) / 2, size / 2, size / 2)
+                }
+            }
+            "Line", "Area" -> {
+                g2.color = palette[0]
+                g2.stroke = BasicStroke(JBUI.scale(2).toFloat())
+                val xs = values.indices.map { inner.x + it * inner.width / (values.size - 1) }
+                val ys = values.map { inner.y + inner.height - (it * inner.height).toInt() }
+                for (i in 1 until values.size) g2.drawLine(xs[i - 1], ys[i - 1], xs[i], ys[i])
+                g2.stroke = BasicStroke(1f)
+            }
+            "Bar" -> values.forEachIndexed { i, v ->
+                g2.color = palette[0]
+                val h = inner.height / values.size
+                g2.fillRect(inner.x, inner.y + i * h + h / 6, (v * inner.width).toInt(), h * 2 / 3)
+            }
+            else -> values.forEachIndexed { i, v ->
+                g2.color = palette[0]
+                val w = inner.width / values.size
+                val h = (v * inner.height).toInt()
+                g2.fillRect(inner.x + i * w + w / 6, inner.y + inner.height - h, w * 2 / 3, h)
+            }
+        }
+        val series = item["series"].mutableArr().orEmpty().mapNotNull { it.mutableObj()?.text("value") }.joinToString(", ").ifEmpty { "Count()" }
+        val category = item.text("category")?.takeIf { it.isNotBlank() } ?: "(no category)"
+        g2.color = JBColor.foreground()
+        g2.font = Font(Font.SANS_SERIF, Font.BOLD, JBUI.scale(10))
+        g2.drawString(item.text("title") ?: "Chart", r.x + JBUI.scale(4), r.y + JBUI.scale(12))
+        g2.font = Font(Font.SANS_SERIF, Font.PLAIN, JBUI.scale(9))
+        g2.drawString("$category  →  $series", r.x + JBUI.scale(4), r.y + r.height - JBUI.scale(4))
+    }
+
+    private fun placeholder(g2: Graphics2D, r: Rectangle, title: String, detail: String) {
+        g2.color = JBColor(Color(0xF5F7FA), Color(0xF5F7FA))
+        g2.fillRect(r.x, r.y, r.width, r.height)
+        g2.color = JBColor(Color(0x8A93A0), Color(0x8A93A0))
+        g2.stroke = BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, floatArrayOf(4f, 3f), 0f)
+        g2.drawRect(r.x, r.y, r.width, r.height)
+        g2.stroke = BasicStroke(1f)
+        drawText(g2, "$title: $detail", r, 8.0, Font.ITALIC, "Left", JBColor(Color(0x555B66), Color(0x555B66)))
+    }
+
+    private fun drawText(g2: Graphics2D, text: String, r: Rectangle, sizePt: Double, style: Int, align: String, color: Color) {
+        g2.color = color
+        g2.font = Font("Helvetica", style, maxOf(6, Math.round(sizePt * zoom * 96.0 / 72.0).toInt()))
+        val metrics = g2.fontMetrics
+        val padding = px(0.5)
+        val clip = g2.clip
+        g2.clipRect(r.x, r.y, r.width, maxOf(r.height, metrics.height))
+        var y = r.y + padding + metrics.ascent
+        for (line in text.split('\n')) {
+            val w = metrics.stringWidth(line)
+            val x = when (align) {
+                "Right" -> r.x + r.width - padding - w
+                "Center" -> r.x + (r.width - w) / 2
+                else -> r.x + padding
+            }
+            g2.drawString(line, x, y)
+            y += metrics.height
+            if (y - metrics.ascent > r.y + maxOf(r.height, metrics.height)) break
+        }
+        g2.clip = clip
+    }
+
+    private fun paintSelection(g2: Graphics2D, item: Map<String, Any?>, layout: BandLayout, primary: Boolean) {
+        val r = bounds(item, layout)
+        g2.color = JBColor(Color(0x2F7BEE), Color(0x4A8FF5))
+        g2.stroke = BasicStroke(if (primary) 2f else 1f)
+        g2.drawRect(r.x - 1, r.y - 1, r.width + 2, maxOf(r.height, 2) + 2)
+        g2.stroke = BasicStroke(1f)
+        if (primary) {
+            // Smart tag: öğenin sağ üst köşesinin dışında küçük ok
+            val tag = smartTagBounds(r)
+            g2.color = Color.WHITE
+            g2.fillRect(tag.x, tag.y, tag.width, tag.height)
+            g2.color = JBColor(Color(0x2F7BEE), Color(0x4A8FF5))
+            g2.drawRect(tag.x, tag.y, tag.width, tag.height)
+            g2.font = Font(Font.SANS_SERIF, Font.BOLD, JBUI.scale(10))
+            g2.drawString("▸", tag.x + JBUI.scale(3), tag.y + tag.height - JBUI.scale(3))
+            val h = handle(r)
+            g2.color = Color.WHITE
+            g2.fillRect(h.x, h.y, h.width, h.height)
+            g2.color = JBColor(Color(0x2F7BEE), Color(0x4A8FF5))
+            g2.drawRect(h.x, h.y, h.width, h.height)
+        }
+    }
+
+    private fun smartTagBounds(r: Rectangle): Rectangle {
+        val size = JBUI.scale(13)
+        return Rectangle(r.x + r.width + JBUI.scale(4), r.y - 1, size, size)
+    }
+
+    private fun handle(r: Rectangle): Rectangle {
+        val size = JBUI.scale(8)
+        return Rectangle(r.x + r.width - size / 2, r.y + maxOf(r.height, 2) - size / 2, size, size)
+    }
+
+    private fun color(hex: String?): Color? {
+        if (hex.isNullOrBlank()) return null
+        return runCatching { Color.decode(if (hex.startsWith("#")) hex else "#$hex") }.getOrNull()
+    }
+
+    // ============================================================ fare
+
+    private fun layoutAt(p: Point): BandLayout? = layouts().firstOrNull { p.y >= it.headerTop && p.y <= it.top + it.height + JBUI.scale(4) }
+
+    private fun itemAt(layout: BandLayout, p: Point): MutableMap<String, Any?>? =
+        ReportModel.items(layout.ref.band).mapNotNull { it.mutableObj() }.lastOrNull {
+            val r = bounds(it, layout)
+            r.grow(JBUI.scale(2), JBUI.scale(2))
+            r.contains(p)
+        }
+
+    private fun nearBandBottom(layout: BandLayout, p: Point) = layout.height > 0 && Math.abs(p.y - (layout.top + layout.height)) <= JBUI.scale(4)
+
+    private fun press(e: MouseEvent) {
+        requestFocusInWindow()
+        val layout = layoutAt(e.point)
+        if (layout == null) {
+            select(null, null)
+            return
+        }
+
+        dragStart = e.point
+        dragNow = e.point
+        dragged = false
+        mode = Mode.None
+        val primary = selectedItem?.takeIf { layout.ref.slot == selectedSlot }
+        val additive = e.isShiftDown || e.isMetaDown || e.isControlDown
+        if (primary != null && e.button == MouseEvent.BUTTON1 && smartTagBounds(bounds(primary, layout)).contains(e.point)) {
+            host.smartTag(primary, e.x, e.y)
+            return
+        }
+        when {
+            e.y < layout.top -> {
+                if (e.x < left + JBUI.scale(16)) toggleCollapsed(layout.ref.slot)
+                select(layout.ref.slot, null)
+            }
+            primary != null && handle(bounds(primary, layout)).also { it.grow(JBUI.scale(2), JBUI.scale(2)) }.contains(e.point) -> {
+                mode = Mode.Resize
+                originals = mapOf(primary to doubleArrayOf(primary.num("x"), primary.num("y"), primary.num("width", 30.0), primary.num("height", 6.0)))
+            }
+            nearBandBottom(layout, e.point) -> {
+                select(layout.ref.slot, null)
+                mode = Mode.BandHeight
+                bandOriginal = layout.ref.band.num("height", 10.0)
+            }
+            else -> {
+                val item = itemAt(layout, e.point)
+                when {
+                    item == null -> {
+                        if (!additive) select(layout.ref.slot, null)
+                        mode = Mode.Marquee
+                    }
+                    additive && layout.ref.slot == selectedSlot -> {
+                        if (selection.any { it === item }) selection.removeIf { it === item } else selection.add(item)
+                        afterSelection()
+                    }
+                    else -> {
+                        if (layout.ref.slot != selectedSlot || selection.none { it === item }) select(layout.ref.slot, item)
+                        else { selection.removeIf { it === item }; selection.add(item); afterSelection() } // birincil yap
+                        mode = Mode.Move
+                        originals = selection.associateWith { doubleArrayOf(it.num("x"), it.num("y"), it.num("width", 30.0), it.num("height", 6.0)) }
+                    }
+                }
+            }
+        }
+
+        if (e.isPopupTrigger) popup(e, layout)
+    }
+
+    private fun snap(value: Double, e: MouseEvent): Double = if (e.isAltDown) mm(value) else Math.round(value).toDouble()
+
+    private fun drag(e: MouseEvent) {
+        if (mode == Mode.None) return
+        dragNow = e.point
+        if (!dragged && Math.abs(e.x - dragStart.x) + Math.abs(e.y - dragStart.y) < JBUI.scale(3)) return
+        dragged = true
+        val model = host.model ?: return
+        val dx = toMm(e.x - dragStart.x)
+        val dy = toMm(e.y - dragStart.y)
+        when (mode) {
+            Mode.Move -> originals.forEach { (item, o) ->
+                item["x"] = snap(o[0] + dx, e).coerceIn(0.0, maxOf(0.0, model.contentWidth - o[2]))
+                item["y"] = snap(o[1] + dy, e).coerceAtLeast(0.0)
+            }
+            Mode.Resize -> originals.forEach { (item, o) ->
+                item["width"] = snap(o[2] + dx, e).coerceIn(1.0, maxOf(1.0, model.contentWidth - o[0]))
+                item["height"] = snap(o[3] + dy, e).coerceAtLeast(if (item.text("type") == "line") 0.0 else 1.0)
+            }
+            Mode.BandHeight -> selectedSlot?.let { model.band(it) }?.band?.let { it["height"] = snap(bandOriginal + dy, e).coerceAtLeast(0.0) }
+            Mode.Marquee, Mode.None -> Unit
+        }
+        if (mode != Mode.Marquee) {
+            revalidate()
+            host.selectionChanged()
+            updateStatus()
+        }
+        repaint()
+    }
+
+    private fun release(e: MouseEvent) {
+        if (mode == Mode.Marquee && dragged) {
+            val layout = layoutAt(dragStart)
+            if (layout != null) {
+                val area = Rectangle(dragStart).apply { add(e.point) }
+                if (layout.ref.slot != selectedSlot) select(layout.ref.slot, null)
+                ReportModel.items(layout.ref.band).mapNotNull { it.mutableObj() }
+                    .filter { area.intersects(bounds(it, layout)) && selection.none { s -> s === it } }
+                    .forEach(selection::add)
+                afterSelection()
+            }
+        } else if (dragged) {
+            host.changed(when (mode) {
+                Mode.Move -> "Move"
+                Mode.Resize -> "Resize"
+                Mode.BandHeight -> "Band height"
+                else -> "Edit"
+            })
+        }
+        mode = Mode.None
+        dragged = false
+        repaint()
+        if (e.isPopupTrigger) layoutAt(e.point)?.let { popup(e, it) }
+    }
+
+    private fun hover(e: MouseEvent) {
+        val layout = layoutAt(e.point)
+        val primary = selectedItem?.takeIf { layout?.ref?.slot == selectedSlot }
+        cursor = when {
+            layout == null -> Cursor.getDefaultCursor()
+            e.y < layout.top -> Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
+            primary != null && handle(bounds(primary, layout)).contains(e.point) -> Cursor.getPredefinedCursor(Cursor.SE_RESIZE_CURSOR)
+            nearBandBottom(layout, e.point) -> Cursor.getPredefinedCursor(Cursor.S_RESIZE_CURSOR)
+            itemAt(layout, e.point) != null -> Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR)
+            else -> Cursor.getDefaultCursor()
+        }
+    }
+
+    private fun updateStatus() {
+        val band = selectedSlot?.let { host.model?.band(it) }
+        val item = selectedItem
+        host.status(when {
+            item != null -> {
+                val name = item.text("name") ?: (item.text("type") ?: "text")
+                val many = if (selection.size > 1) "  (${selection.size} selected)" else ""
+                "$name in ${band?.label}   X ${ReportJson.number(item.num("x"))}  Y ${ReportJson.number(item.num("y"))}  W ${ReportJson.number(item.num("width", 30.0))}  H ${ReportJson.number(item.num("height", 6.0))} mm$many"
+            }
+            band != null -> "${band.label}   height ${ReportJson.number(band.band.num("height", 10.0))} mm"
+            else -> "Report"
+        })
+    }
+
+    // ============================================================ öğe işlemleri
+
+    /** Bandın içinde (mm) yeni öğe; bant verilmezse seçili bant ya da detay. */
+    fun addItem(type: String, slot: String? = null, x: Double = 0.0, y: Double = 0.0, text: String? = null) {
+        val model = host.model ?: return
+        val band = (slot ?: selectedSlot)?.let { model.band(it) } ?: model.band("detail") ?: model.bands().firstOrNull() ?: return
+        val item = ReportModel.newItem(type, mm(x), mm(y), model.contentWidth)
+        if (text != null) {
+            item["text"] = text
+            item["width"] = 30.0
+        }
+        ReportModel.items(band.band).add(item)
+        select(band.slot, item)
+        host.changed("Add $type")
+    }
+
+    /** Tek satırlık tablo (alanlar bırakılınca): sütunlar eşit, öğenin genişliği yetmezse kenar boşluğuna kadar. */
+    fun addTable(slot: String, x: Double, y: Double, cells: List<String>, bold: Boolean) {
+        val model = host.model ?: return
+        val band = model.band(slot) ?: return
+        if (cells.isEmpty()) return
+        val width = mm(minOf(model.contentWidth - x, cells.size * 35.0)).coerceAtLeast(10.0)
+        val column = mm(width / cells.size)
+        val item = linkedMapOf<String, Any?>(
+            "type" to "table", "x" to mm(x), "y" to mm(y), "width" to width, "height" to 6.0,
+            "columns" to ArrayList<Any?>(List(cells.size) { column }),
+            "rows" to arrayListOf<Any?>(linkedMapOf<String, Any?>("header" to bold, "bold" to bold, "cells" to ArrayList<Any?>(cells.map { linkedMapOf<String, Any?>("text" to it) }))),
+        )
+        ReportModel.items(band.band).add(item)
+        select(slot, item)
+        host.changed(if (bold) "Add captions" else "Add fields")
+    }
+
+    fun deleteSelected() {
+        val band = selectedSlot?.let { host.model?.band(it) } ?: return
+        if (selection.isEmpty()) return
+        val removed = selection.toList()
+        ReportModel.items(band.band).removeIf { item -> removed.any { it === item } }
+        select(band.slot, null)
+        host.changed("Delete")
+    }
+
+    fun duplicateSelected() {
+        val band = selectedSlot?.let { host.model?.band(it) } ?: return
+        if (selection.isEmpty()) return
+        val copies = selection.mapNotNull { ReportModel.deepCopy(it).mutableObj() }
+        copies.forEach {
+            it["x"] = mm(it.num("x") + 2)
+            it["y"] = mm(it.num("y") + 2)
+            ReportModel.items(band.band).add(it)
+        }
+        selection.clear()
+        selection.addAll(copies)
+        afterSelection()
+        host.changed("Duplicate")
+    }
+
+    /** Panoya kopyalar: öğelerin JSON'u (önekli; başka rapora ya da başka banda yapıştırılabilir). */
+    fun copySelected(): Boolean {
+        if (selection.isEmpty()) return false
+        CopyPasteManager.getInstance().setContents(StringSelection(CLIPBOARD_PREFIX + ReportJson.write(ArrayList<Any?>(selection))))
+        copiedFrom = selectedSlot
+        return true
+    }
+
+    fun cutSelected() {
+        if (copySelected()) deleteSelected()
+    }
+
+    /** Panodaki öğeleri banda yapıştırır; aynı banda yapıştırılırsa 2 mm kaydırılır. */
+    fun paste(slot: String? = null) {
+        val model = host.model ?: return
+        val target = slot ?: selectedSlot ?: "detail"
+        val band = model.band(target) ?: return
+        val text = CopyPasteManager.getInstance().getContents<String>(DataFlavor.stringFlavor) ?: return
+        if (!text.startsWith(CLIPBOARD_PREFIX)) return
+        val items = (ReportModel.deepCopy(runCatching { Json.parse(text.removePrefix(CLIPBOARD_PREFIX)) }.getOrNull()) as? MutableList<Any?>)
+            ?.mapNotNull { it.mutableObj() }.orEmpty()
+        if (items.isEmpty()) return
+        val offset = if (target == copiedFrom) 2.0 else 0.0
+        items.forEach {
+            it["x"] = mm(it.num("x") + offset)
+            it["y"] = mm(it.num("y") + offset)
+            ReportModel.items(band.band).add(it)
+        }
+        copiedFrom = target
+        selectedSlot = target
+        selection.clear()
+        selection.addAll(items)
+        afterSelection()
+        host.changed("Paste")
+    }
+
+    fun selectAll() {
+        val band = selectedSlot?.let { host.model?.band(it) } ?: return
+        selection.clear()
+        ReportModel.items(band.band).mapNotNull { it.mutableObj() }.forEach(selection::add)
+        afterSelection()
+    }
+
+    /** Hizalama (birincil öğe ölçüt: DevExpress'te olduğu gibi son seçilen). */
+    fun align(kind: AlignKind) {
+        val model = host.model ?: return
+        val anchor = selectedItem ?: return
+        val others = selection.filter { it !== anchor }
+        if (others.isEmpty() && kind != AlignKind.CenterInBand) return
+        fun w(i: Map<String, Any?>) = i.num("width", 30.0)
+        fun h(i: Map<String, Any?>) = i.num("height", 6.0)
+        val targets = if (kind == AlignKind.CenterInBand) selection else others
+        for (item in targets) {
+            when (kind) {
+                AlignKind.Lefts -> item["x"] = anchor.num("x")
+                AlignKind.Centers -> item["x"] = mm(anchor.num("x") + w(anchor) / 2 - w(item) / 2)
+                AlignKind.Rights -> item["x"] = mm(anchor.num("x") + w(anchor) - w(item))
+                AlignKind.Tops -> item["y"] = anchor.num("y")
+                AlignKind.Middles -> item["y"] = mm(anchor.num("y") + h(anchor) / 2 - h(item) / 2)
+                AlignKind.Bottoms -> item["y"] = mm(anchor.num("y") + h(anchor) - h(item))
+                AlignKind.SameWidth -> item["width"] = w(anchor)
+                AlignKind.SameHeight -> item["height"] = h(anchor)
+                AlignKind.SameSize -> { item["width"] = w(anchor); item["height"] = h(anchor) }
+                AlignKind.CenterInBand -> item["x"] = mm((model.contentWidth - w(item)) / 2)
+            }
+        }
+        host.changed("Align ${kind.name}")
+        afterSelection()
+    }
+
+    private fun order(front: Boolean) {
+        val band = selectedSlot?.let { host.model?.band(it) } ?: return
+        val items = ReportModel.items(band.band)
+        val moving = selection.toList()
+        items.removeIf { item -> moving.any { it === item } }
+        if (front) items.addAll(moving) else items.addAll(0, moving)
+        host.changed(if (front) "Bring to front" else "Send to back")
+        repaint()
+    }
+
+    private fun nudge(dx: Double, dy: Double) {
+        if (selection.isEmpty()) return
+        selection.forEach {
+            it["x"] = mm(it.num("x") + dx).coerceAtLeast(0.0)
+            it["y"] = mm(it.num("y") + dy).coerceAtLeast(0.0)
+        }
+        host.changed("Move")
+        afterSelection()
+    }
+
+    private fun popup(e: MouseEvent, layout: BandLayout) {
+        val menu = JPopupMenu()
+        val x = toMm(e.x - left).coerceAtLeast(0.0)
+        val y = toMm(e.y - layout.top).coerceAtLeast(0.0)
+        for ((type, label) in TOOLS)
+            menu.add(JMenuItem("Add $label", ToolIcon(type)).apply { addActionListener { addItem(type, layout.ref.slot, x, y) } })
+        if (selection.isNotEmpty()) {
+            menu.addSeparator()
+            menu.add(JMenuItem("Duplicate").apply { addActionListener { duplicateSelected() } })
+            menu.add(JMenuItem("Bring to Front").apply { addActionListener { order(front = true) } })
+            menu.add(JMenuItem("Send to Back").apply { addActionListener { order(front = false) } })
+            menu.add(JMenuItem("Delete").apply { addActionListener { deleteSelected() } })
+        }
+        menu.addSeparator()
+        if (selection.isNotEmpty()) {
+            menu.add(JMenuItem("Cut").apply { addActionListener { cutSelected() } })
+            menu.add(JMenuItem("Copy").apply { addActionListener { copySelected() } })
+        }
+        menu.add(JMenuItem("Paste").apply { addActionListener { paste(layout.ref.slot) } })
+        menu.addSeparator()
+        // Insert Band: raporda olmayan bantlar (DevExpress'teki gibi yüzeyden)
+        host.model?.let { model ->
+            val insert = JMenu("Insert Band")
+            val missing = listOf("reportHeader" to "Report Header", "pageHeader" to "Page Header", "detail" to "Detail",
+                "reportFooter" to "Report Footer", "pageFooter" to "Page Footer", "noData" to "No Data").filter { model.root[it.first] == null } +
+                model.groups.indices.flatMap { i ->
+                    val group = model.groups[i].mutableObj()
+                    val name = group?.text("expression") ?: "?"
+                    listOfNotNull(
+                        ("groups[$i].header" to "Group Header: $name").takeIf { group?.get("header") == null },
+                        ("groups[$i].footer" to "Group Footer: $name").takeIf { group?.get("footer") == null },
+                    )
+                }
+            missing.forEach { (slot, label) ->
+                insert.add(JMenuItem(label).apply { addActionListener { model.addBand(slot); select(slot, null); host.changed("Insert $label") } })
+            }
+            insert.isEnabled = missing.isNotEmpty()
+            menu.add(insert)
+            menu.add(JMenuItem("Delete Band").apply {
+                addActionListener { model.removeBand(layout.ref.slot); select(null, null); host.changed("Delete ${layout.ref.label}") }
+            })
+        }
+        menu.add(JMenuItem(if (layout.ref.slot in collapsed) "Expand Band" else "Collapse Band").apply { addActionListener { toggleCollapsed(layout.ref.slot) } })
+        menu.show(this, e.x, e.y)
+    }
+
+    private fun keys() {
+        val menu = if (System.getProperty("os.name").lowercase().contains("mac")) InputEvent.META_DOWN_MASK else InputEvent.CTRL_DOWN_MASK
+        fun bind(stroke: KeyStroke, name: String, action: () -> Unit) {
+            getInputMap(JComponent.WHEN_FOCUSED).put(stroke, name)
+            actionMap.put(name, object : AbstractAction() {
+                override fun actionPerformed(e: ActionEvent) = action()
+            })
+        }
+        bind(KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0), "delete") { deleteSelected() }
+        bind(KeyStroke.getKeyStroke(KeyEvent.VK_BACK_SPACE, 0), "backspace") { deleteSelected() }
+        bind(KeyStroke.getKeyStroke(KeyEvent.VK_D, menu), "duplicate") { duplicateSelected() }
+        bind(KeyStroke.getKeyStroke(KeyEvent.VK_A, menu), "selectAll") { selectAll() }
+        bind(KeyStroke.getKeyStroke(KeyEvent.VK_C, menu), "copy") { copySelected() }
+        bind(KeyStroke.getKeyStroke(KeyEvent.VK_X, menu), "cut") { cutSelected() }
+        bind(KeyStroke.getKeyStroke(KeyEvent.VK_V, menu), "paste") { paste() }
+        bind(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "deselect") { select(selectedSlot, null) }
+        for ((key, delta) in listOf(KeyEvent.VK_LEFT to (-1.0 to 0.0), KeyEvent.VK_RIGHT to (1.0 to 0.0), KeyEvent.VK_UP to (0.0 to -1.0), KeyEvent.VK_DOWN to (0.0 to 1.0))) {
+            bind(KeyStroke.getKeyStroke(key, 0), "move$key") { nudge(delta.first, delta.second) }
+            bind(KeyStroke.getKeyStroke(key, InputEvent.SHIFT_DOWN_MASK), "moveFast$key") { nudge(delta.first * 5, delta.second * 5) }
+            bind(KeyStroke.getKeyStroke(key, InputEvent.ALT_DOWN_MASK), "moveFine$key") { nudge(delta.first / 10, delta.second / 10) }
+        }
+    }
+
+    /** Alan listesinden (`field:ad`, `param:ad`) ya da araç kutusundan (`tool:text`) bırakılan öğe. */
+    private fun isHeader(slot: String) = slot in setOf("pageHeader", "reportHeader") || slot.endsWith(".header")
+
+    private inner class DropHandler : TransferHandler() {
+        override fun canImport(support: TransferHandler.TransferSupport): Boolean = support.isDataFlavorSupported(DataFlavor.stringFlavor)
+
+        override fun importData(support: TransferHandler.TransferSupport): Boolean {
+            if (!support.isDrop) return false
+            val data = runCatching { support.transferable.getTransferData(DataFlavor.stringFlavor) as String }.getOrNull() ?: return false
+            val point = support.dropLocation.dropPoint
+            val layout = layoutAt(point) ?: return false
+            val x = Math.round(toMm(point.x - left)).toDouble().coerceAtLeast(0.0)
+            val y = Math.round(toMm(point.y - layout.top)).toDouble().coerceAtLeast(0.0)
+            when {
+                data.startsWith("field:") -> {
+                    // Başlık bandında başlık metni (DevExpress'te sağ tuşla sürükleme), diğerlerinde bağlı alan
+                    val name = data.removePrefix("field:").substringBefore('|')
+                    val caption = data.substringAfter('|', name)
+                    if (isHeader(layout.ref.slot)) {
+                        addItem("text", layout.ref.slot, x, y, caption)
+                        selectedItem?.let { it["bold"] = true; host.changed("Caption") }
+                    } else {
+                        addItem("text", layout.ref.slot, x, y, "{[$name]}")
+                    }
+                }
+                data.startsWith("param:") -> addItem("text", layout.ref.slot, x, y, "{?" + data.removePrefix("param:") + "}")
+                data.startsWith("tool:") -> addItem(data.removePrefix("tool:"), layout.ref.slot, x, y)
+                data.startsWith("fields:") -> {
+                    // Birden çok alan: başlık bandında sütun başlıkları, diğer bantlarda bağlı değerler (tablo olarak)
+                    val entries = data.removePrefix("fields:").split(';').filter { it.isNotBlank() }
+                        .map { it.substringBefore('|') to it.substringAfter('|', it.substringBefore('|')) }
+                    val header = isHeader(layout.ref.slot)
+                    addTable(layout.ref.slot, x, y, entries.map { (name, caption) -> if (header) caption else "{[$name]}" }, bold = header)
+                }
+                else -> return false
+            }
+            return true
+        }
+    }
+
+    companion object {
+        private const val CLIPBOARD_PREFIX = "canfx-report-items:"
+        /** Araç kutusu: tür → görünen ad. */
+        val TOOLS = listOf("text" to "Label", "line" to "Line", "rectangle" to "Shape", "table" to "Table", "matrix" to "Pivot Grid (Matrix)", "subreport" to "Sub-Report", "chart" to "Chart")
+
+        /** `{[alan]}` tek başına alan ifadesi. */
+        private val BOUND_FIELD = Regex("""\{\[[^\]]+]}""")
+
+        /** Ekranda bağlı alan DevExpress'teki gibi `[alan]`, parametre `[?ad]`; diğer ifadeler süslü parantezle kalır. */
+        fun display(text: String): String =
+            text.replace(BOUND_FIELD) { it.value.substring(1, it.value.length - 1) }
+                .replace(Regex("""\{\?([A-Za-z_][A-Za-z0-9_]*)}""")) { "[?${it.groupValues[1]}]" }
+    }
+}

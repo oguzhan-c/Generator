@@ -1,0 +1,456 @@
+// ReportPanels.kt: Tasarımcının yan panelleri: araç kutusu simgeleri, Field List, Report Explorer, Group and Sort, biçimlendirme çubuğu.
+package com.canfx.canfxgen.report
+
+import com.intellij.openapi.project.Project
+import com.intellij.openapi.ui.ComboBox
+import com.intellij.openapi.ui.Messages
+import com.intellij.ui.ColoredTreeCellRenderer
+import com.intellij.ui.JBColor
+import com.intellij.ui.SimpleTextAttributes
+import com.intellij.ui.components.JBScrollPane
+import com.intellij.ui.table.JBTable
+import com.intellij.ui.treeStructure.Tree
+import com.intellij.util.ui.JBUI
+import java.awt.BasicStroke
+import java.awt.BorderLayout
+import java.awt.Color
+import java.awt.Component
+import java.awt.FlowLayout
+import java.awt.Font
+import java.awt.Graphics
+import java.awt.Graphics2D
+import java.awt.RenderingHints
+import java.awt.datatransfer.StringSelection
+import java.awt.datatransfer.Transferable
+import java.awt.event.MouseAdapter
+import java.awt.event.MouseEvent
+import javax.swing.Icon
+import javax.swing.JButton
+import javax.swing.JComponent
+import javax.swing.JMenuItem
+import javax.swing.JPanel
+import javax.swing.JPopupMenu
+import javax.swing.JToggleButton
+import javax.swing.JTree
+import javax.swing.TransferHandler
+import javax.swing.table.AbstractTableModel
+import javax.swing.tree.DefaultMutableTreeNode
+import javax.swing.tree.DefaultTreeModel
+import javax.swing.tree.TreePath
+
+// ====================================================================== simgeler
+
+/** Araç kutusu ve menüler için çizilmiş küçük simgeler (platform simge adlarına bağımlı değil). */
+internal class ToolIcon(private val kind: String) : Icon {
+    override fun getIconWidth() = JBUI.scale(16)
+    override fun getIconHeight() = JBUI.scale(16)
+
+    override fun paintIcon(c: Component?, g: Graphics, x: Int, y: Int) {
+        val g2 = g.create() as Graphics2D
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+        g2.translate(x, y)
+        val s = JBUI.scale(16).toFloat() / 16f
+        g2.scale(s.toDouble(), s.toDouble())
+        val ink = JBColor(Color(0x4B5563), Color(0xC9CDD3))
+        val accent = JBColor(Color(0x2F7BEE), Color(0x4A8FF5))
+        g2.stroke = BasicStroke(1.3f)
+        when (kind) {
+            "text", "label" -> { g2.color = ink; g2.font = Font(Font.SANS_SERIF, Font.BOLD, 12); g2.drawString("A", 3, 13) }
+            "line" -> { g2.color = ink; g2.drawLine(2, 13, 14, 3) }
+            "rectangle" -> { g2.color = ink; g2.drawRect(2, 4, 12, 9) }
+            "table" -> { g2.color = accent; g2.drawRect(1, 2, 14, 12); g2.drawLine(1, 6, 15, 6); g2.drawLine(1, 10, 15, 10); g2.drawLine(6, 2, 6, 14) }
+            "matrix" -> { g2.color = accent; g2.drawRect(1, 2, 14, 12); g2.fillRect(1, 2, 14, 4); g2.fillRect(1, 2, 4, 12) }
+            "subreport" -> { g2.color = ink; g2.drawRect(1, 1, 10, 12); g2.color = accent; g2.drawRect(5, 5, 10, 10) }
+            "chart" -> { g2.color = accent; g2.fillRect(2, 9, 3, 5); g2.fillRect(7, 4, 3, 10); g2.fillRect(12, 7, 3, 7); g2.color = ink; g2.drawLine(1, 14, 15, 14) }
+            "style" -> { g2.color = JBColor(Color(0xEC4899), Color(0xF472B6)); g2.fillOval(3, 3, 10, 10) }
+            "field" -> { g2.color = JBColor(Color(0xE5B23A), Color(0xE5B23A)); g2.fillRect(3, 3, 10, 10) }
+            "number" -> { g2.color = accent; g2.font = Font(Font.SANS_SERIF, Font.BOLD, 10); g2.drawString("#", 4, 12) }
+            "date" -> { g2.color = accent; g2.drawRect(2, 3, 12, 11); g2.drawLine(2, 6, 14, 6) }
+            "boolean" -> { g2.color = accent; g2.drawRect(2, 2, 12, 12); g2.drawLine(4, 8, 7, 11); g2.drawLine(7, 11, 12, 4) }
+            "string" -> { g2.color = ink; g2.font = Font(Font.SANS_SERIF, Font.PLAIN, 10); g2.drawString("ab", 2, 12) }
+            "source" -> { g2.color = accent; g2.drawOval(3, 1, 10, 4); g2.drawLine(3, 3, 3, 13); g2.drawLine(13, 3, 13, 13); g2.drawArc(3, 11, 10, 4, 180, 180) }
+            "parameter" -> { g2.color = JBColor(Color(0x8B5CF6), Color(0x8B5CF6)); g2.font = Font(Font.SANS_SERIF, Font.BOLD, 12); g2.drawString("?", 5, 13) }
+            "calculated" -> { g2.color = JBColor(Color(0x10B981), Color(0x10B981)); g2.font = Font(Font.SERIF, Font.ITALIC, 12); g2.drawString("fx", 2, 12) }
+            "band" -> { g2.color = ink; g2.drawRect(1, 4, 14, 8); g2.drawLine(1, 7, 15, 7) }
+            "report" -> { g2.color = ink; g2.drawRect(3, 1, 10, 14); g2.drawLine(5, 5, 11, 5); g2.drawLine(5, 8, 11, 8); g2.drawLine(5, 11, 9, 11) }
+            else -> { g2.color = ink; g2.drawRect(3, 3, 10, 10) }
+        }
+        g2.dispose()
+    }
+}
+
+/** Sürükle-bırak: listeden / ağaçtan dizgi (`field:ad`, `tool:text`). */
+internal class ExportHandler(private val value: () -> String?) : TransferHandler() {
+    override fun getSourceActions(c: JComponent): Int = COPY
+    override fun createTransferable(c: JComponent): Transferable? = value()?.let(::StringSelection)
+}
+
+// ====================================================================== Field List
+
+/** Ağaç düğümünün verisi. */
+internal data class TreeEntry(val text: String, val detail: String?, val icon: String, val drag: String? = null, val target: Any? = null, val slot: String? = null)
+
+/**
+ * Field List: veri kaynağının alanları (sürükle: bağlı metin), hesaplanmış alanlar ve parametreler. Sağ tıkla
+ * hesaplanmış alan ya da parametre eklenir (DevExpress'teki Add Calculated Field / Add Parameter).
+ */
+internal class FieldListPanel(private val project: Project, private val onAdd: (String) -> Unit, private val onChanged: (String) -> Unit) : JPanel(BorderLayout()) {
+    private val root = DefaultMutableTreeNode()
+    private val tree = Tree(DefaultTreeModel(root)).apply {
+        isRootVisible = false
+        showsRootHandles = true
+        cellRenderer = EntryRenderer()
+        dragEnabled = true
+        transferHandler = ExportHandler { dragValue() }
+    }
+    private var model: ReportModel? = null
+
+    init {
+        add(JBScrollPane(tree), BorderLayout.CENTER)
+        tree.addMouseListener(object : MouseAdapter() {
+            override fun mouseClicked(e: MouseEvent) {
+                if (e.clickCount == 2) selectedEntry()?.drag?.let(onAdd)
+            }
+
+            override fun mousePressed(e: MouseEvent) = popup(e)
+            override fun mouseReleased(e: MouseEvent) = popup(e)
+        })
+    }
+
+    private fun selectedEntry(): TreeEntry? = (tree.lastSelectedPathComponent as? DefaultMutableTreeNode)?.userObject as? TreeEntry
+
+    /** Sürüklenen değer: tek alan `field:ad`, birden çok alan `fields:ad|Başlık;ad2|Başlık2` (tablo olur). */
+    private fun dragValue(): String? {
+        val entries = tree.selectionPaths.orEmpty().mapNotNull { ((it.lastPathComponent as? DefaultMutableTreeNode)?.userObject as? TreeEntry) }
+            .filter { it.drag?.startsWith("field:") == true }
+        fun caption(entry: TreeEntry) = entry.detail?.takeIf { d -> d.isNotBlank() && !d.contains('[') } ?: entry.text
+        if (entries.size > 1)
+            return "fields:" + entries.joinToString(";") { "${it.drag!!.removePrefix("field:")}|${caption(it)}" }
+        // Tek alan: başlığıyla (başlık bandına bırakılınca başlık metni olur)
+        entries.singleOrNull()?.let { return "${it.drag}|${caption(it)}" }
+        return selectedEntry()?.drag
+    }
+
+    fun show(model: ReportModel?, source: SourceInfo?) {
+        this.model = model
+        root.removeAllChildren()
+        val sourceNode = DefaultMutableTreeNode(TreeEntry(source?.caption ?: source?.name ?: model?.dataSource ?: "(no data source)", source?.name?.takeIf { it != source.caption }, "source"))
+        source?.fields?.forEach { sourceNode.add(DefaultMutableTreeNode(TreeEntry(it.name, it.caption, it.type, "field:${it.name}"))) }
+        root.add(sourceNode)
+
+        val calculated = DefaultMutableTreeNode(TreeEntry("Calculated Fields", null, "calculated", target = "calculated"))
+        model?.root?.get("calculatedFields").mutableArr()?.mapNotNull { it.mutableObj() }?.forEach {
+            calculated.add(DefaultMutableTreeNode(TreeEntry(it.text("name") ?: "?", it.text("expression"), "calculated", "field:${it.text("name")}")))
+        }
+        root.add(calculated)
+
+        val parameters = DefaultMutableTreeNode(TreeEntry("Parameters", null, "parameter", target = "parameters"))
+        model?.root?.get("parameters").mutableArr()?.mapNotNull { it.mutableObj() }?.forEach {
+            parameters.add(DefaultMutableTreeNode(TreeEntry(it.text("name") ?: "?", it.text("caption") ?: it.text("type"), "parameter", "param:${it.text("name")}")))
+        }
+        root.add(parameters)
+
+        (tree.model as DefaultTreeModel).reload()
+        for (i in 0 until tree.rowCount) tree.expandRow(i)
+    }
+
+    private fun popup(e: MouseEvent) {
+        if (!e.isPopupTrigger) return
+        val menu = JPopupMenu()
+        menu.add(JMenuItem("Add Calculated Field...", ToolIcon("calculated")).apply { addActionListener { addCalculated() } })
+        menu.add(JMenuItem("Add Parameter...", ToolIcon("parameter")).apply { addActionListener { addParameter() } })
+        menu.show(tree, e.x, e.y)
+    }
+
+    private fun addCalculated() {
+        val current = model ?: return
+        val name = Messages.showInputDialog(project, "Name of the calculated field (letters, digits, underscore):", "Add Calculated Field", null)?.trim() ?: return
+        if (name.isEmpty()) return
+        val expression = Messages.showInputDialog(project, "Expression, e.g. [unitPrice] * [quantity]:", "Add Calculated Field", null)?.trim() ?: return
+        val list = current.root["calculatedFields"].mutableArr() ?: arrayListOf<Any?>().also { current.root["calculatedFields"] = it }
+        list.add(linkedMapOf<String, Any?>("name" to name, "expression" to expression))
+        onChanged("Add calculated field")
+    }
+
+    private fun addParameter() {
+        val current = model ?: return
+        val name = Messages.showInputDialog(project, "Parameter name (used as ?name in expressions):", "Add Parameter", null)?.trim() ?: return
+        if (name.isEmpty()) return
+        val types = arrayOf("String", "Number", "Date", "Boolean")
+        val type = Messages.showEditableChooseDialog("Type of the parameter:", "Add Parameter", null, types, "String", null) ?: return
+        val list = current.root["parameters"].mutableArr() ?: arrayListOf<Any?>().also { current.root["parameters"] = it }
+        list.add(linkedMapOf<String, Any?>("name" to name, "type" to type, "caption" to name, "allowNull" to true))
+        onChanged("Add parameter")
+    }
+}
+
+/** Ağaç satırı: simge, ad, gri ayrıntı. */
+internal class EntryRenderer : ColoredTreeCellRenderer() {
+    override fun customizeCellRenderer(tree: JTree, value: Any?, selected: Boolean, expanded: Boolean, leaf: Boolean, row: Int, hasFocus: Boolean) {
+        val entry = (value as? DefaultMutableTreeNode)?.userObject as? TreeEntry ?: return
+        icon = ToolIcon(entry.icon)
+        append(entry.text)
+        entry.detail?.takeIf { it.isNotBlank() }?.let { append("  $it", SimpleTextAttributes.GRAYED_ATTRIBUTES) }
+    }
+}
+
+// ====================================================================== Report Explorer
+
+/** Report Explorer: rapor → bantlar → öğeler. Tıklanan düğüm yüzeyde seçilir. */
+internal class ReportExplorerPanel(
+    private val onSelect: (String?, MutableMap<String, Any?>?) -> Unit,
+    private val onStyles: () -> Unit,
+) : JPanel(BorderLayout()) {
+    private val root = DefaultMutableTreeNode(TreeEntry("Report", null, "report"))
+    private val tree = Tree(DefaultTreeModel(root)).apply {
+        cellRenderer = EntryRenderer()
+        showsRootHandles = true
+    }
+    private var updating = false
+
+    init {
+        add(JBScrollPane(tree), BorderLayout.CENTER)
+        tree.addTreeSelectionListener {
+            if (updating) return@addTreeSelectionListener
+            val entry = (tree.lastSelectedPathComponent as? DefaultMutableTreeNode)?.userObject as? TreeEntry ?: return@addTreeSelectionListener
+            if (entry.icon == "style") return@addTreeSelectionListener
+            @Suppress("UNCHECKED_CAST")
+            onSelect(entry.slot, entry.target as? MutableMap<String, Any?>)
+        }
+        tree.addMouseListener(object : java.awt.event.MouseAdapter() {
+            override fun mouseClicked(e: java.awt.event.MouseEvent) {
+                val entry = (tree.lastSelectedPathComponent as? DefaultMutableTreeNode)?.userObject as? TreeEntry ?: return
+                if (e.clickCount == 2 && entry.icon == "style") onStyles()
+            }
+        })
+    }
+
+    fun show(model: ReportModel?) {
+        root.removeAllChildren()
+        root.userObject = TreeEntry(model?.root?.text("name") ?: "Report", model?.dataSource, "report")
+        model?.bands()?.forEach { band ->
+            val node = DefaultMutableTreeNode(TreeEntry(band.label, null, "band", slot = band.slot))
+            ReportModel.items(band.band).mapNotNull { it.mutableObj() }.forEach { item ->
+                val type = item.text("type") ?: "text"
+                val title = item.text("name") ?: when (type) {
+                    "text" -> ReportCanvas.display(item.text("text") ?: "").lineSequence().firstOrNull()?.take(40) ?: "Label"
+                    else -> type.replaceFirstChar { it.uppercase() }
+                }
+                node.add(DefaultMutableTreeNode(TreeEntry(title, if (type == "text") null else type, type, target = item, slot = band.slot)))
+            }
+            root.add(node)
+        }
+        // Styles: adlı biçimler (çift tık Styles diyaloğunu açar)
+        val styles = DefaultMutableTreeNode(TreeEntry("Styles", null, "style"))
+        if (model != null) model.root["styles"].mutableObj()?.forEach { (name, value) ->
+            val used = model.bands().sumOf { band ->
+                ReportModel.items(band.band).mapNotNull { it.mutableObj() }.count { item ->
+                    item.text("style").equals(name, ignoreCase = true) ||
+                        item["rules"].mutableArr().orEmpty().any { it.mutableObj()?.text("style").equals(name, ignoreCase = true) }
+                }
+            }
+            styles.add(DefaultMutableTreeNode(TreeEntry(name, "${value.mutableObj()?.size ?: 0} settings, used by $used", "style")))
+        }
+        root.add(styles)
+        updating = true
+        (tree.model as DefaultTreeModel).reload()
+        for (i in 0 until tree.rowCount) tree.expandRow(i)
+        updating = false
+    }
+
+    /** Yüzeydeki seçimi ağaçta göster. */
+    fun highlight(slot: String?, item: Any?) {
+        updating = true
+        try {
+            val match = root.depthFirstEnumeration().toList().filterIsInstance<DefaultMutableTreeNode>().firstOrNull {
+                val entry = it.userObject as? TreeEntry ?: return@firstOrNull false
+                if (item != null) entry.target === item else entry.slot == slot && entry.target == null && slot != null
+            }
+            if (match != null) {
+                val path = TreePath(match.path)
+                tree.selectionPath = path
+                tree.scrollPathToVisible(path)
+            } else {
+                tree.clearSelection()
+            }
+        } finally {
+            updating = false
+        }
+    }
+}
+
+// ====================================================================== Group and Sort
+
+/**
+ * Group and Sort paneli (DevExpress'teki gibi): gruplar ve detay sıralaması tek tabloda. Gruplarda başlık ve altlık
+ * bandı onay kutusuyla açılıp kapanır.
+ */
+internal class GroupSortPanel(private val project: Project, private val onChanged: (String) -> Unit) : JPanel(BorderLayout()) {
+    private data class Row(val group: Boolean, val target: MutableMap<String, Any?>)
+
+    private var model: ReportModel? = null
+    private var rows: List<Row> = emptyList()
+
+    private val tableModel = object : AbstractTableModel() {
+        private val columns = arrayOf("", "Expression", "Descending", "Show Header", "Show Footer")
+        override fun getRowCount() = rows.size
+        override fun getColumnCount() = columns.size
+        override fun getColumnName(column: Int) = columns[column]
+        override fun getColumnClass(column: Int): Class<*> = if (column >= 2) java.lang.Boolean::class.java else String::class.java
+        override fun isCellEditable(row: Int, column: Int) = column >= 1 && (rows[row].group || column <= 2)
+
+        override fun getValueAt(row: Int, column: Int): Any? {
+            val r = rows[row]
+            return when (column) {
+                0 -> if (r.group) "Group" else "Sort"
+                1 -> r.target.text("expression") ?: ""
+                2 -> r.target.flag("descending")
+                3 -> r.group && r.target["header"] != null
+                else -> r.group && r.target["footer"] != null
+            }
+        }
+
+        override fun setValueAt(value: Any?, row: Int, column: Int) {
+            val r = rows[row]
+            when (column) {
+                1 -> r.target["expression"] = value?.toString()?.trim() ?: ""
+                2 -> r.target["descending"] = value == true
+                3 -> r.target["header"] = if (value == true) linkedMapOf<String, Any?>("height" to 8.0, "items" to arrayListOf<Any?>()) else null
+                4 -> r.target["footer"] = if (value == true) linkedMapOf<String, Any?>("height" to 8.0, "items" to arrayListOf<Any?>()) else null
+            }
+            onChanged("Group and sort")
+        }
+    }
+
+    private val table = JBTable(tableModel).apply {
+        setShowGrid(false)
+        columnModel.getColumn(0).preferredWidth = 50
+        columnModel.getColumn(1).preferredWidth = 260
+    }
+
+    init {
+        val buttons = JPanel(FlowLayout(FlowLayout.LEFT, JBUI.scale(4), 0)).apply {
+            add(JButton("Add a Group").apply { addActionListener { addGroup() } })
+            add(JButton("Add a Sort").apply { addActionListener { addSort() } })
+            add(JButton("Delete").apply { addActionListener { delete() } })
+            add(JButton("Move Up").apply { addActionListener { move(-1) } })
+            add(JButton("Move Down").apply { addActionListener { move(1) } })
+        }
+        add(buttons, BorderLayout.NORTH)
+        add(JBScrollPane(table), BorderLayout.CENTER)
+    }
+
+    fun show(model: ReportModel?) {
+        this.model = model
+        if (table.isEditing) table.cellEditor?.cancelCellEditing()
+        rows = if (model == null) emptyList() else
+            model.groups.mapNotNull { it.mutableObj() }.map { Row(true, it) } +
+                (model.root["sort"].mutableArr()?.mapNotNull { it.mutableObj() }?.map { Row(false, it) } ?: emptyList())
+        tableModel.fireTableDataChanged()
+    }
+
+    private fun addGroup() {
+        val expression = Messages.showInputDialog(project, "Group by (field or expression), e.g. [city] or Year([orderDate]):", "Add a Group", null)?.trim() ?: return
+        if (expression.isEmpty()) return
+        model?.addGroup(expression)
+        onChanged("Add group")
+    }
+
+    private fun addSort() {
+        val current = model ?: return
+        val expression = Messages.showInputDialog(project, "Sort rows by (field or expression), e.g. [orderDate]:", "Add a Sort", null)?.trim() ?: return
+        if (expression.isEmpty()) return
+        val list = current.root["sort"].mutableArr() ?: arrayListOf<Any?>().also { current.root["sort"] = it }
+        list.add(linkedMapOf<String, Any?>("expression" to expression, "descending" to false))
+        onChanged("Add sort")
+    }
+
+    private fun owner(row: Row): MutableList<Any?>? = if (row.group) model?.groups else model?.root?.get("sort").mutableArr()
+
+    private fun delete() {
+        val row = rows.getOrNull(table.selectedRow) ?: return
+        owner(row)?.removeIf { it === row.target }
+        onChanged(if (row.group) "Remove group" else "Remove sort")
+    }
+
+    private fun move(delta: Int) {
+        val row = rows.getOrNull(table.selectedRow) ?: return
+        val list = owner(row) ?: return
+        val index = list.indexOfFirst { it === row.target }
+        val target = index + delta
+        if (index < 0 || target !in list.indices) return
+        list.removeAt(index)
+        list.add(target, row.target)
+        onChanged(if (delta < 0) "Move up" else "Move down")
+        val newRow = rows.indexOfFirst { it.target === row.target }
+        if (newRow >= 0) table.selectionModel.setSelectionInterval(newRow, newRow)
+    }
+}
+
+// ====================================================================== biçimlendirme çubuğu
+
+/**
+ * Biçimlendirme çubuğu (DevExpress'teki Font ve Alignment grupları): yazı boyutu, kalın, italik, metin hizası; çoklu
+ * seçimde hizalama ve eşit boyut. Seçili metin öğelerine uygulanır.
+ */
+internal class FormatBar(private val canvas: ReportCanvas, private val onChanged: (String) -> Unit) : JPanel(FlowLayout(FlowLayout.LEFT, JBUI.scale(3), JBUI.scale(2))) {
+    private val size = ComboBox(arrayOf("7", "8", "9", "10", "11", "12", "14", "16", "18", "20", "24", "28", "36")).apply { isEditable = true; prototypeDisplayValue = "36  " }
+    private val bold = JToggleButton("B").apply { font = font.deriveFont(Font.BOLD) }
+    private val italic = JToggleButton("I").apply { font = font.deriveFont(Font.ITALIC) }
+    private val alignLeft = JToggleButton("⫷")
+    private val alignCenter = JToggleButton("≡")
+    private val alignRight = JToggleButton("⫸")
+    private var updating = false
+
+    init {
+        add(size); add(bold); add(italic)
+        add(separator())
+        add(alignLeft.tip("Align text left")); add(alignCenter.tip("Center text")); add(alignRight.tip("Align text right"))
+        add(separator())
+        for ((label, kind, tip) in listOf(
+            Triple("⇤", AlignKind.Lefts, "Align lefts"), Triple("↔", AlignKind.Centers, "Align centers"), Triple("⇥", AlignKind.Rights, "Align rights"),
+            Triple("⤒", AlignKind.Tops, "Align tops"), Triple("↕", AlignKind.Middles, "Align middles"), Triple("⤓", AlignKind.Bottoms, "Align bottoms"),
+            Triple("W=", AlignKind.SameWidth, "Make same width"), Triple("H=", AlignKind.SameHeight, "Make same height"), Triple("◫", AlignKind.CenterInBand, "Center horizontally in band"),
+        )) add(JButton(label).tip(tip).apply { addActionListener { canvas.align(kind) } })
+
+        size.addActionListener { if (!updating) apply("Font size") { it["fontSize"] = size.selectedItem?.toString()?.replace(',', '.')?.toDoubleOrNull() } }
+        bold.addActionListener { if (!updating) apply("Bold") { it["bold"] = bold.isSelected } }
+        italic.addActionListener { if (!updating) apply("Italic") { it["italic"] = italic.isSelected } }
+        alignLeft.addActionListener { if (!updating) apply("Align") { it["align"] = "Left" } }
+        alignCenter.addActionListener { if (!updating) apply("Align") { it["align"] = "Center" } }
+        alignRight.addActionListener { if (!updating) apply("Align") { it["align"] = "Right" } }
+    }
+
+    private fun <T : JComponent> T.tip(text: String): T = apply { toolTipText = text }
+
+    private fun separator() = JPanel().apply { preferredSize = java.awt.Dimension(JBUI.scale(8), JBUI.scale(16)); isOpaque = false }
+
+    private fun texts() = canvas.selection.filter { (it.text("type") ?: "text") == "text" }
+
+    private fun apply(name: String, change: (MutableMap<String, Any?>) -> Unit) {
+        val items = texts()
+        if (items.isEmpty()) return
+        items.forEach(change)
+        onChanged(name)
+        refresh()
+    }
+
+    /** Seçime göre düğmelerin durumu. */
+    fun refresh() {
+        updating = true
+        try {
+            val item = texts().lastOrNull()
+            val enabled = item != null
+            listOf(size, bold, italic, alignLeft, alignCenter, alignRight).forEach { it.isEnabled = enabled }
+            size.selectedItem = item?.let { ReportJson.number(it.num("fontSize", 9.0)) } ?: "9"
+            bold.isSelected = item?.flag("bold") ?: false
+            italic.isSelected = item?.flag("italic") ?: false
+            val align = item?.text("align") ?: "Left"
+            alignLeft.isSelected = enabled && align == "Left"
+            alignCenter.isSelected = enabled && align == "Center"
+            alignRight.isSelected = enabled && align == "Right"
+        } finally {
+            updating = false
+        }
+    }
+}

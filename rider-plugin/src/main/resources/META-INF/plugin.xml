@@ -15,6 +15,9 @@
       <li><b>Rate Limit</b> (request or controller action): bind a rate limit policy; missing policies are added to appsettings.</li>
       <li><b>Database</b> (anywhere in the solution): PostgreSQL or SQL Server is enabled from the ready comments at once (you add the NuGet package with the version you want); another database can still be set up by hand.</li>
       <li><b>Migrations</b> (anywhere in the solution): add a migration, update the database or remove the last migration; the Persistence and WebAPI projects are passed automatically.</li>
+      <li><b>Report designer</b>: <code>.cfxreport</code> files (CanFx.Reporting.Documents) open in a visual designer: bands,
+          drag and drop fields of <code>[ReportSource]</code> types, text, lines, tables, matrix and subreports, a property panel,
+          live validation and a preview with fake data (HTML in the IDE or PDF).</li>
       <li><b>Features</b> (anywhere in the solution): add or remove every option of the New Solution screen later:
           Redis, search, event bus, Hangfire, file storage, SignalR, SMS, OpenTelemetry, Postman sync, the modules
           (audit trail, settings, reporting), the security features (OTP, email 2FA, passkey, external login),
@@ -32,12 +35,16 @@
 
   <depends>com.intellij.modules.platform</depends>
   <depends>com.intellij.modules.rider</depends>
+  <!-- .cfxreport dosyalarının Text sekmesi JSON olarak renklensin (JSON eklentisi varsa). -->
+  <depends optional="true" config-file="canfxgen-json.xml">com.intellij.modules.json</depends>
 
   <extensions defaultExtensionNs="com.intellij">
     <applicationService serviceImplementation="com.canfx.canfxgen.CanGenSettings"/>
     <applicationConfigurable parentId="tools" instance="com.canfx.canfxgen.CanGenConfigurable"
                              id="com.canfx.canfxgen.settings" displayName="CanFx Generator"/>
     <notificationGroup id="canfxgen" displayType="BALLOON"/>
+    <!-- Rapor tasarımcısı: .cfxreport dosyası Designer sekmesinde açılır (Text sekmesinde JSON). -->
+    <fileEditorProvider implementation="com.canfx.canfxgen.report.ReportEditorProvider"/>
   </extensions>
 
   <actions>

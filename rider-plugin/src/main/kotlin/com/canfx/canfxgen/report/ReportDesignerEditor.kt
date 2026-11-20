@@ -1,0 +1,719 @@
+// ReportDesignerEditor.kt: .cfxreport düzenleyicisi: araç çubuğu, alan listesi, tuval, özellikler, denetim ve önizleme.
+package com.canfx.canfxgen.report
+
+import com.canfx.canfxgen.CanGenRunner
+import com.canfx.canfxgen.Json
+import com.canfx.canfxgen.arr
+import com.canfx.canfxgen.obj
+import com.canfx.canfxgen.str
+import com.intellij.DynamicBundle
+import com.intellij.icons.AllIcons
+import com.intellij.ide.BrowserUtil
+import com.intellij.openapi.Disposable
+import com.intellij.openapi.actionSystem.ActionManager
+import com.intellij.openapi.actionSystem.ActionUpdateThread
+import com.intellij.openapi.actionSystem.AnAction
+import com.intellij.openapi.actionSystem.AnActionEvent
+import com.intellij.openapi.actionSystem.DefaultActionGroup
+import com.intellij.openapi.actionSystem.Separator
+import com.intellij.openapi.actionSystem.ToggleAction
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.command.WriteCommandAction
+import com.intellij.openapi.command.undo.DocumentReference
+import com.intellij.openapi.command.undo.DocumentReferenceManager
+import com.intellij.openapi.command.undo.DocumentReferenceProvider
+import com.intellij.openapi.editor.Document
+import com.intellij.openapi.editor.event.DocumentEvent
+import com.intellij.openapi.editor.event.DocumentListener
+import com.intellij.openapi.fileEditor.FileDocumentManager
+import com.intellij.openapi.fileEditor.FileEditor
+import com.intellij.openapi.fileEditor.FileEditorPolicy
+import com.intellij.openapi.fileEditor.FileEditorProvider
+import com.intellij.openapi.fileEditor.FileEditorState
+import com.intellij.openapi.project.DumbAware
+import com.intellij.openapi.project.Project
+import com.intellij.openapi.ui.ComboBox
+import com.intellij.openapi.ui.DialogWrapper
+import com.intellij.openapi.ui.Messages
+import com.intellij.openapi.util.Disposer
+import com.intellij.openapi.util.UserDataHolderBase
+import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.ui.OnePixelSplitter
+import com.intellij.ui.SimpleTextAttributes
+import com.intellij.ui.ColoredListCellRenderer
+import com.intellij.ui.components.JBLabel
+import com.intellij.ui.components.JBList
+import com.intellij.ui.components.JBScrollPane
+import com.intellij.ui.components.JBTabbedPane
+import com.intellij.ui.jcef.JBCefApp
+import com.intellij.ui.jcef.JBCefBrowser
+import com.intellij.util.Alarm
+import com.intellij.util.ui.JBUI
+import java.awt.BorderLayout
+import java.awt.Dimension
+import java.awt.event.MouseAdapter
+import java.awt.event.MouseEvent
+import java.beans.PropertyChangeListener
+import java.io.File
+import javax.swing.DefaultListModel
+import javax.swing.JComponent
+import javax.swing.JList
+import javax.swing.JPanel
+
+// ====================================================================== sağlayıcı
+
+/** `.cfxreport` dosyaları tasarımcıda açılır; metin düzenleyicisi (JSON) yan sekmede kalır. */
+class ReportEditorProvider : FileEditorProvider, DumbAware {
+    override fun accept(project: Project, file: VirtualFile): Boolean {
+        val accepted = file.name.endsWith(".cfxreport", ignoreCase = true)
+        if (accepted) LOG.info("canfxgen report designer: accepts ${file.path}")
+        return accepted
+    }
+
+    override fun acceptRequiresReadAction(): Boolean = false
+
+    override fun createEditor(project: Project, file: VirtualFile): FileEditor {
+        LOG.info("canfxgen report designer: opening ${file.path}")
+        return try {
+            ReportDesignerEditor(project, file)
+        } catch (e: Throwable) {
+            LOG.error("canfxgen report designer could not be opened for ${file.path}", e)
+            throw e
+        }
+    }
+
+    override fun getEditorTypeId(): String = "canfx-report-designer"
+
+    override fun getPolicy(): FileEditorPolicy = FileEditorPolicy.PLACE_BEFORE_DEFAULT_EDITOR
+
+    private companion object {
+        val LOG = com.intellij.openapi.diagnostic.Logger.getInstance(ReportEditorProvider::class.java)
+    }
+}
+
+/**
+ * Tasarımcı sekmesi. Değişiklikler dosyanın belgesine yazılır: geri al / yinele IDE'nin kendi geçmişiyle çalışır
+ * (belge referansı verildiği için Ctrl/Cmd+Z tasarımcıda da geçerli), Text sekmesindeki elle düzenleme tasarımcıya yansır.
+ */
+class ReportDesignerEditor(project: Project, private val file: VirtualFile) : UserDataHolderBase(), FileEditor, DocumentReferenceProvider {
+    private val document: Document = FileDocumentManager.getInstance().getDocument(file) ?: error("No document for ${file.path}")
+    private val panel = ReportDesignerPanel(project, file, document, this)
+
+    override fun getComponent(): JComponent = panel
+
+    override fun getPreferredFocusedComponent(): JComponent = panel.canvas
+
+    override fun getName(): String = "Designer"
+
+    override fun setState(state: FileEditorState) = Unit
+
+    override fun isModified(): Boolean = false
+
+    override fun isValid(): Boolean = file.isValid
+
+    override fun addPropertyChangeListener(listener: PropertyChangeListener) = Unit
+
+    override fun removePropertyChangeListener(listener: PropertyChangeListener) = Unit
+
+    override fun getFile(): VirtualFile = file
+
+    override fun getDocumentReferences(): Collection<DocumentReference> = listOf(DocumentReferenceManager.getInstance().create(document))
+
+    override fun dispose() = Unit
+}
+
+// ====================================================================== panel
+
+/** Veri kaynağı ve alanları (canfxgen report schema). */
+internal data class SourceInfo(val name: String, val caption: String?, val fields: List<FieldInfo>)
+
+internal data class FieldInfo(val name: String, val type: String, val caption: String?)
+
+/** Property Grid'in üstündeki nesne seçicinin satırı. */
+private data class ObjectEntry(val label: String, val slot: String?, val item: MutableMap<String, Any?>?) {
+    override fun toString() = label
+}
+
+/**
+ * Tasarımcının yerleşimi (DevExpress son kullanıcı tasarımcısı gibi):
+ * üstte araç çubuğu ve biçimlendirme çubuğu; solda Toolbox; ortada yüzey; sağ üstte Field List / Report Explorer;
+ * sağ altta Property Grid (nesne seçiciyle); altta Group and Sort / Errors; en altta durum çubuğu.
+ */
+internal class ReportDesignerPanel(
+    private val project: Project,
+    private val file: VirtualFile,
+    private val document: Document,
+    private val owner: Disposable,
+) : JPanel(BorderLayout()), ReportCanvasHost {
+    override var model: ReportModel? = null
+        private set
+
+    val canvas = ReportCanvas(this)
+    private val properties = PropertyTable({ changed(it) }, { spec, current -> openExpression(spec.expression, spec.label, current) })
+    private val objects = ComboBox<ObjectEntry>()
+    private val fieldList = FieldListPanel(project, { addFromList(it) }, { changed(it) })
+    private val explorer = ReportExplorerPanel({ slot, item -> if (!selecting) canvas.select(slot, item) }, { editStyles() })
+    private val groupSort = GroupSortPanel(project) { changed(it) }
+    private val formatBar = FormatBar(canvas) { changed(it) }
+    private val messages = DefaultListModel<String>()
+    private val messageList = JBList(messages)
+    private val bottomTabs = JBTabbedPane()
+    private val statusLabel = JBLabel(" ")
+    private val zoomLabel = JBLabel("125%")
+    private var sources: List<SourceInfo> = emptyList()
+    private var functions: List<FunctionEntry> = emptyList()
+    private var reportNames: List<String> = emptyList()
+    private var writing = false
+    private var selecting = false
+    private var shownSelection: Any? = null
+    private val validation = Alarm(Alarm.ThreadToUse.POOLED_THREAD, owner)
+    private var preview: ReportPreviewDialog? = null
+
+    private val directory: String get() = file.parent?.path ?: project.basePath ?: "."
+
+    /** Mesajların dili: IDE'nin dili (canfxgen --lang). */
+    private val language: String get() = DynamicBundle.getLocale().language.ifEmpty { "en" }
+
+    init {
+        add(JPanel(BorderLayout()).apply {
+            add(toolbar(), BorderLayout.NORTH)
+            add(formatBar.apply { border = JBUI.Borders.customLineBottom(JBUI.CurrentTheme.ToolWindow.borderColor()) }, BorderLayout.CENTER)
+        }, BorderLayout.NORTH)
+
+        val toolbox = JPanel(BorderLayout()).apply {
+            add(title("Toolbox"), BorderLayout.NORTH)
+            add(JBScrollPane(toolList()), BorderLayout.CENTER)
+        }
+        val surface = JBScrollPane(canvas).apply {
+            verticalScrollBar.unitIncrement = JBUI.scale(16)
+            horizontalScrollBar.unitIncrement = JBUI.scale(16)
+            viewport.addChangeListener { canvas.repaint() } // cetveller kaydırınca yerinde kalsın
+        }
+        messageList.cellRenderer = MessageRenderer()
+        messageList.addMouseListener(object : MouseAdapter() {
+            override fun mouseClicked(e: MouseEvent) {
+                if (e.clickCount == 2) messageList.selectedValue?.let { selectFromError(it) }
+            }
+        })
+        bottomTabs.addTab("Group and Sort", groupSort)
+        bottomTabs.addTab("Errors", JBScrollPane(messageList))
+        val middle = OnePixelSplitter(true, 0.78f).apply {
+            firstComponent = surface
+            secondComponent = bottomTabs
+        }
+
+        val dataTabs = JBTabbedPane().apply {
+            addTab("Field List", fieldList)
+            addTab("Report Explorer", explorer)
+        }
+        objects.addActionListener {
+            val entry = objects.selectedItem as? ObjectEntry ?: return@addActionListener
+            if (!selecting) canvas.select(entry.slot, entry.item)
+        }
+        val propertyGrid = JPanel(BorderLayout()).apply {
+            add(JPanel(BorderLayout()).apply {
+                add(title("Properties"), BorderLayout.NORTH)
+                add(objects, BorderLayout.CENTER)
+                // Kategorili / alfabetik (DevExpress Property Grid düğmeleri)
+                add(JPanel(java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 2, 0)).apply {
+                    val categorized = javax.swing.JToggleButton(AllIcons.ObjectBrowser.SortByType, true).apply { toolTipText = "Categorized" }
+                    val alphabetical = javax.swing.JToggleButton(AllIcons.ObjectBrowser.Sorted).apply { toolTipText = "Alphabetical" }
+                    javax.swing.ButtonGroup().apply { add(categorized); add(alphabetical) }
+                    categorized.addActionListener { properties.alphabetical = false }
+                    alphabetical.addActionListener { properties.alphabetical = true }
+                    add(categorized)
+                    add(alphabetical)
+                }, BorderLayout.SOUTH)
+            }, BorderLayout.NORTH)
+            add(JBScrollPane(properties), BorderLayout.CENTER)
+        }
+        val right = OnePixelSplitter(true, 0.45f).apply {
+            firstComponent = dataTabs
+            secondComponent = propertyGrid
+        }
+        val centerAndRight = OnePixelSplitter(false, 0.74f).apply {
+            firstComponent = middle
+            secondComponent = right
+        }
+        add(OnePixelSplitter(false, 0.13f).apply {
+            firstComponent = toolbox
+            secondComponent = centerAndRight
+        }, BorderLayout.CENTER)
+
+        add(JPanel(BorderLayout()).apply {
+            border = javax.swing.BorderFactory.createCompoundBorder(JBUI.Borders.customLineTop(JBUI.CurrentTheme.ToolWindow.borderColor()), JBUI.Borders.empty(2, 8))
+            add(statusLabel, BorderLayout.CENTER)
+            add(JPanel().apply {
+                isOpaque = false
+                add(javax.swing.JButton("−").apply { addActionListener { zoom(-0.25) } })
+                add(zoomLabel)
+                add(javax.swing.JButton("+").apply { addActionListener { zoom(0.25) } })
+            }, BorderLayout.EAST)
+        }, BorderLayout.SOUTH)
+
+        document.addDocumentListener(object : DocumentListener {
+            override fun documentChanged(event: DocumentEvent) {
+                if (!writing) ApplicationManager.getApplication().invokeLater({ reload() }, { project.isDisposed })
+            }
+        }, owner)
+
+        reload()
+        loadSources()
+        // Düzenleyici oluşturulurken yazma işlemi yapılmaz (kaydetme): ilk denetim sonraya.
+        ApplicationManager.getApplication().invokeLater({ scheduleValidate() }, { project.isDisposed })
+    }
+
+    private fun title(text: String) = JBLabel(text).apply {
+        font = font.deriveFont(java.awt.Font.BOLD)
+        border = JBUI.Borders.empty(4, 6)
+    }
+
+    private fun zoom(delta: Double) {
+        canvas.zoom += delta
+        zoomLabel.text = "${Math.round(canvas.zoom * 100)}%"
+    }
+
+    // ------------------------------------------------------------ dosya
+
+    /** Belgeyi okur (ilk açılış, geri al, Text sekmesinde düzenleme); seçim bant + sıra ile korunur. */
+    private fun reload() {
+        val slot = canvas.selectedSlot
+        val indexes = canvas.selectedIndexes
+        val parsed = runCatching { Json.parse(document.text) }
+        val root = parsed.getOrNull().mutableObj()
+        if (root == null) {
+            canvas.error = parsed.exceptionOrNull()?.message ?: "the file is not a JSON object"
+            model = null
+        } else {
+            canvas.error = null
+            model = ReportModel(root)
+        }
+        shownSelection = null
+        refreshPanels()
+        canvas.reselect(slot, indexes)
+        canvas.revalidate()
+    }
+
+    /** Ağacı dosyaya yazar: tek geri alınabilir adım. */
+    override fun changed(name: String) {
+        val current = model ?: return
+        val text = ReportJson.write(current.root)
+        if (text != document.text) {
+            writing = true
+            try {
+                WriteCommandAction.runWriteCommandAction(project, "Report Designer: $name", "canfx.report.designer", { document.setText(text) })
+            } finally {
+                writing = false
+            }
+        }
+        shownSelection = null
+        refreshPanels()
+        canvas.revalidate()
+        canvas.repaint()
+        selectionChanged()
+        scheduleValidate()
+    }
+
+    private fun refreshPanels() {
+        val current = model
+        fieldList.show(current, sources.firstOrNull { it.name.equals(current?.dataSource, ignoreCase = true) })
+        explorer.show(current)
+        groupSort.show(current)
+        selecting = true
+        try {
+            objects.removeAllItems()
+            if (current != null) {
+                objects.addItem(ObjectEntry("Report", null, null))
+                current.bands().forEach { band ->
+                    objects.addItem(ObjectEntry(band.label, band.slot, null))
+                    ReportModel.items(band.band).mapNotNull { it.mutableObj() }.forEachIndexed { i, item ->
+                        val type = item.text("type") ?: "text"
+                        objects.addItem(ObjectEntry("    ${item.text("name") ?: "$type${i + 1}"}  (${band.label})", band.slot, item))
+                    }
+                }
+            }
+        } finally {
+            selecting = false
+        }
+    }
+
+    override fun selectionChanged() {
+        val current = model ?: return properties.show(emptyList())
+        val band = canvas.selectedSlot?.let { current.band(it) }
+        val item = canvas.selectedItem
+        formatBar.refresh()
+        selecting = true
+        try {
+            explorer.highlight(band?.slot, item)
+            for (i in 0 until objects.itemCount) {
+                val entry = objects.getItemAt(i)
+                if ((item != null && entry.item === item) || (item == null && entry.item == null && entry.slot == band?.slot)) {
+                    objects.selectedIndex = i
+                    break
+                }
+            }
+        } finally {
+            selecting = false
+        }
+
+        val key: Any? = item ?: band?.band ?: current.root
+        if (key === shownSelection) {
+            properties.refreshValues()
+            return
+        }
+        shownSelection = key
+        properties.show(when {
+            item != null -> ReportPropertySpecs.item(item, styleNames())
+            band != null -> ReportPropertySpecs.band(current, band)
+            else -> ReportPropertySpecs.report(current, sources.map { it.name })
+        })
+    }
+
+    override fun status(text: String) {
+        statusLabel.text = text
+    }
+
+    override fun editText(item: MutableMap<String, Any?>) {
+        val text = openExpression(ExpressionMode.Template, "Text", item.text("text") ?: "") ?: return
+        item["text"] = text
+        changed("Edit text")
+    }
+
+    /** Expression Editor: alanlar, hesaplanan alanlar, parametreler ve motorun fonksiyonları. */
+    private fun openExpression(mode: ExpressionMode, label: String, current: String): String? {
+        val report = model ?: return null
+        val fields = sources.firstOrNull { it.name.equals(report.dataSource, ignoreCase = true) }?.fields.orEmpty()
+        val calculated = report.root["calculatedFields"].mutableArr().orEmpty().mapNotNull { it.mutableObj()?.text("name") }
+        val parameters = report.root["parameters"].mutableArr().orEmpty().mapNotNull { it.mutableObj()?.text("name") }
+        val dialog = ReportExpressionDialog(project, "Expression Editor — $label", current, mode, fields, calculated, parameters, functions)
+        return if (dialog.showAndGet()) dialog.result else null
+    }
+
+    /** Smart tag: seçili öğenin sık kullanılan ayarları (DevExpress'teki köşe oku). */
+    override fun smartTag(item: MutableMap<String, Any?>, x: Int, y: Int) {
+        val type = item.text("type") ?: "text"
+        val group = DefaultActionGroup()
+        when (type) {
+            "text" -> {
+                group.add(action("Edit Text…", "Opens the Expression Editor", AllIcons.Actions.Edit) { editText(item) })
+                val bound = Regex("""^\{\[([^\]]+)]}$""").find(item.text("text")?.trim() ?: "")?.groupValues?.get(1)
+                val field = bound ?: Regex("""^\{(?:Sum|Count|Avg|Min|Max)\(\[([^\]]+)]\)}$""").find(item.text("text")?.trim() ?: "")?.groupValues?.get(1)
+                if (field != null) {
+                    val summary = DefaultActionGroup("Summary", true)
+                    summary.add(action("None", "Shows the field value", null) { item["text"] = "{[$field]}"; changed("Summary") })
+                    for (kind in listOf("Sum", "Count", "Avg", "Min", "Max"))
+                        summary.add(action(kind, "$kind([$field])", null) { item["text"] = "{$kind([$field])}"; changed("Summary") })
+                    group.add(summary)
+                }
+                val format = DefaultActionGroup("Format", true)
+                for ((label, value) in listOf("None" to null, "Number (N2)" to "N2", "Number (N0)" to "N0", "Currency (C2)" to "C2",
+                    "Percent (P0)" to "P0", "Short date (d)" to "d", "dd.MM.yyyy" to "dd.MM.yyyy", "dd.MM.yyyy HH:mm" to "dd.MM.yyyy HH:mm"))
+                    format.add(action(label, value ?: "No format", null) {
+                        if (value == null) item.remove("format") else item["format"] = value
+                        changed("Format")
+                    })
+                group.add(format)
+                group.add(toggle("Can Grow", item, "canGrow", true))
+                group.add(toggle("Word Wrap", item, "wordWrap", true))
+            }
+            "table" -> {
+                group.add(action("Add Row", "Adds an empty row under the table", AllIcons.General.Add) {
+                    val columns = item["columns"].mutableArr()?.size ?: 1
+                    item["rows"].mutableArr()?.add(linkedMapOf<String, Any?>("cells" to ArrayList<Any?>(List(columns) { linkedMapOf<String, Any?>("text" to "") })))
+                    item["height"] = item.num("height", 6.0) + 6.0
+                    changed("Add row")
+                })
+                group.add(action("Add Column", "Adds a column at the right; the width is shared", AllIcons.General.Add) {
+                    val columns = item["columns"].mutableArr() ?: return@action
+                    val width = item.num("width")
+                    val count = columns.size + 1
+                    columns.clear()
+                    repeat(count) { columns.add(mm(width / count)) }
+                    item["rows"].mutableArr().orEmpty().mapNotNull { it.mutableObj() }.forEach { row ->
+                        row["cells"].mutableArr()?.add(linkedMapOf<String, Any?>("text" to ""))
+                    }
+                    changed("Add column")
+                })
+                item["rows"].mutableArr()?.firstOrNull()?.mutableObj()?.let { first ->
+                    group.add(toggle("First Row Is Header", first, "header", false))
+                }
+            }
+            "chart" -> {
+                val kinds = DefaultActionGroup("Chart Type", true)
+                for (kind in listOf("Column", "Bar", "Line", "Area", "Pie", "Doughnut"))
+                    kinds.add(action(kind, "$kind chart", null) { item["kind"] = kind; changed("Chart type") })
+                group.add(kinds)
+                group.add(action("Category…", "Expression the rows are grouped by", null) {
+                    val category = openExpression(ExpressionMode.Expression, "Category", item.text("category") ?: "") ?: return@action
+                    item["category"] = category
+                    changed("Chart category")
+                })
+                group.add(toggle("Show Values", item, "showValues", false))
+                group.add(toggle("Show Legend", item, "showLegend", true))
+            }
+            "subreport" -> group.add(action("Choose Report…", "Picks a report from the project", AllIcons.Actions.Find) {
+                val choice = Messages.showEditableChooseDialog("Report to embed:", "Subreport", null, reportNames.toTypedArray(), item.text("reportName") ?: reportNames.firstOrNull() ?: "", null)
+                if (!choice.isNullOrBlank()) {
+                    item["reportName"] = choice
+                    changed("Choose report")
+                }
+            })
+        }
+        if (type == "text")
+            group.add(action("Formatting Rules…", "Conditional styles (e.g. even rows, large amounts)", null) { editRules(item) })
+        group.add(Separator.getInstance())
+        group.add(action("Visible When…", "Expression that decides whether the item prints", null) {
+            val visible = openExpression(ExpressionMode.Expression, "Visible", item.text("visible") ?: "") ?: return@action
+            if (visible.isBlank()) item.remove("visible") else item["visible"] = visible
+            changed("Visible when")
+        })
+        group.add(action("Delete", "Deletes the item", AllIcons.General.Remove) { canvas.deleteSelected() })
+        val popup = ActionManager.getInstance().createActionPopupMenu("CanFxReportSmartTag", group)
+        popup.component.show(canvas, x, y)
+    }
+
+    private fun styleNames(): List<String> = model?.root?.get("styles").mutableObj()?.keys?.toList().orEmpty()
+
+    /** Styles diyaloğu: adlı biçimler; yeniden adlandırma öğelere ve kurallara da yansır. */
+    private fun editStyles() {
+        val current = model ?: return
+        val existing = current.root["styles"].mutableObj().orEmpty()
+        val dialog = ReportStylesDialog(project, existing)
+        if (!dialog.showAndGet()) return
+        val removed = existing.keys.filter { old -> old !in dialog.renames.keys && dialog.result.keys.none { it.equals(old, ignoreCase = true) } }.toSet()
+        if (dialog.result.isEmpty()) current.root.remove("styles") else current.root["styles"] = dialog.result
+        ReportStylesDialog.applyRenames(current, dialog.renames, removed)
+        shownSelection = null
+        changed("Edit styles")
+    }
+
+    /** Translations: rapordaki metinlerin diğer dillerdeki karşılıkları (`translations`). */
+    private fun editTranslations() {
+        val current = model ?: return
+        val dialog = ReportTranslationsDialog(project, ReportTranslationsDialog.texts(current), current.root["translations"].mutableObj().orEmpty(), current.root.text("culture"))
+        if (!dialog.showAndGet()) return
+        if (dialog.result.isEmpty()) current.root.remove("translations") else current.root["translations"] = dialog.result
+        changed("Edit translations")
+    }
+
+    /** Öğenin biçimlendirme kuralları (koşul + biçim). */
+    private fun editRules(item: MutableMap<String, Any?>) {
+        val dialog = ReportRulesDialog(project, item["rules"].mutableArr().orEmpty(), styleNames()) { openExpression(ExpressionMode.Expression, "Condition", it) }
+        if (!dialog.showAndGet()) return
+        val rules = dialog.result.filter { !it.text("condition").isNullOrBlank() }
+        if (rules.isEmpty()) item.remove("rules") else item["rules"] = ArrayList<Any?>(rules)
+        changed("Formatting rules")
+    }
+
+    private fun toggle(label: String, item: MutableMap<String, Any?>, key: String, default: Boolean) = object : ToggleAction(label) {
+        override fun getActionUpdateThread() = ActionUpdateThread.EDT
+        override fun isSelected(e: AnActionEvent) = item.flag(key, default)
+        override fun setSelected(e: AnActionEvent, state: Boolean) {
+            if (state == default) item.remove(key) else item[key] = state
+            changed(label)
+        }
+    }
+
+    /** Alan listesinden çift tık: seçili banda (yoksa detaya) eklenir. */
+    private fun addFromList(drag: String) {
+        when {
+            drag.startsWith("field:") -> canvas.addItem("text", null, 0.0, 0.0, "{[${drag.removePrefix("field:").substringBefore('|')}]}")
+            drag.startsWith("param:") -> canvas.addItem("text", null, 0.0, 0.0, "{?${drag.removePrefix("param:")}}")
+        }
+    }
+
+    /** Hata satırındaki yol (ör. "Groups[0].Header.Items[2]: ...") öğeyi seçer. */
+    private fun selectFromError(message: String) {
+        val match = Regex("""(ReportHeader|PageHeader|Detail|ReportFooter|PageFooter|NoData|Groups\[\d+]\.(?:Header|Footer))(?:\.Items\[(\d+)])?""").find(message) ?: return
+        val slot = match.groupValues[1].replaceFirstChar { it.lowercase() }.replace(".Header", ".header").replace(".Footer", ".footer")
+        val band = model?.band(slot) ?: return
+        val item = match.groupValues[2].toIntOrNull()?.let { ReportModel.items(band.band).getOrNull(it).mutableObj() }
+        canvas.select(slot, item)
+    }
+
+    private fun toolList(): JBList<Pair<String, String>> = JBList(ReportCanvas.TOOLS).apply {
+        cellRenderer = object : ColoredListCellRenderer<Pair<String, String>>() {
+            override fun customizeCellRenderer(list: JList<out Pair<String, String>>, value: Pair<String, String>?, index: Int, selected: Boolean, hasFocus: Boolean) {
+                value ?: return
+                icon = ToolIcon(value.first)
+                append(value.second)
+            }
+        }
+        dragEnabled = true
+        transferHandler = ExportHandler { selectedValue?.let { "tool:${it.first}" } }
+        addMouseListener(object : MouseAdapter() {
+            override fun mouseClicked(e: MouseEvent) {
+                if (e.clickCount == 2) selectedValue?.let { canvas.addItem(it.first) }
+            }
+        })
+    }
+
+    /** canfxgen report schema: [ReportSource] ile işaretli tipler (kod derlenmeden). */
+    private fun loadSources() {
+        ApplicationManager.getApplication().executeOnPooledThread {
+            val result = CanGenRunner.run(directory, "report", "schema", "--lang", language)
+            val loaded = result.json["sources"].arr().map { it.obj() }.map { source ->
+                SourceInfo(
+                    source.str("name") ?: "",
+                    source.str("caption"),
+                    source["fields"].arr().map { it.obj() }.map { FieldInfo(it.str("name") ?: "", it.str("type") ?: "", it.str("caption")) },
+                )
+            }
+            ApplicationManager.getApplication().invokeLater({
+                sources = loaded
+                if (!result.ok) messages.addElement("✖ ${result.error ?: "canfxgen report schema failed"}")
+                refreshPanels()
+                shownSelection = null
+                selectionChanged()
+            }, { project.isDisposed })
+        }
+        // Fonksiyonlar (Expression Editor) ve projedeki raporlar (Subreport smart tag)
+        ApplicationManager.getApplication().executeOnPooledThread {
+            val loaded = CanGenRunner.run(directory, "report", "functions", "--json", "--lang", language).json["functions"].arr().map { it.obj() }.map {
+                FunctionEntry(it.str("name") ?: "", it.str("signature") ?: "", it.str("description") ?: "", it["returnType"]?.toString())
+            }
+            val names = CanGenRunner.run(directory, "report", "list", "--json").json["reports"].arr().mapNotNull { it.obj().str("name") }
+            ApplicationManager.getApplication().invokeLater({
+                functions = loaded
+                reportNames = names
+            }, { project.isDisposed })
+        }
+    }
+
+    // ------------------------------------------------------------ denetim ve önizleme
+
+    private fun save() {
+        ApplicationManager.getApplication().runWriteAction { FileDocumentManager.getInstance().saveDocument(document) }
+    }
+
+    /** Değişiklikten kısa süre sonra denetler (çalışma zamanıyla aynı motor: canfxgen report validate). */
+    private fun scheduleValidate() {
+        save()
+        validation.cancelAllRequests()
+        validation.addRequest({
+            val result = CanGenRunner.run(directory, "report", "validate", file.path, "--lang", language)
+            ApplicationManager.getApplication().invokeLater({
+                messages.clear()
+                when {
+                    !result.ok -> messages.addElement("✖ ${result.error ?: "canfxgen report validate failed"}")
+                    result.json["valid"] == true -> messages.addElement("✔ No errors")
+                    else -> result.json["errors"].arr().mapNotNull { it as? String }.forEach { messages.addElement("✖ $it") }
+                }
+                val errors = (0 until messages.size()).count { messages.get(it).startsWith("✖") }
+                bottomTabs.setTitleAt(1, if (errors == 0) "Errors" else "Errors ($errors)")
+                if (errors > 0) bottomTabs.selectedIndex = 1
+            }, { project.isDisposed })
+        }, 600)
+    }
+
+    private fun runPreview(pdf: Boolean) = runPreview(if (pdf) "pdf" else "html")
+
+    /** Önizleme: html IDE içinde (JCEF), diğer biçimler (pdf, xlsx, csv) sistemin uygulamasıyla açılır. */
+    private fun runPreview(format: String) {
+        save()
+        val pdf = format != "html"
+        val output = File(System.getProperty("java.io.tmpdir"), "canfx-report-preview/${file.nameWithoutExtension}.$format")
+        ApplicationManager.getApplication().executeOnPooledThread {
+            val result = CanGenRunner.run(directory, "report", "preview", file.path, "--format", format, "--output", output.path, "--lang", language)
+            ApplicationManager.getApplication().invokeLater({
+                if (!result.ok) {
+                    Messages.showErrorDialog(project, result.error ?: "canfxgen report preview failed.", "Report Preview")
+                    return@invokeLater
+                }
+                val warnings = result.json["warnings"].arr().mapNotNull { it as? String }
+                status("Preview: ${(result.json["pages"] as? Number)?.toInt() ?: 0} page(s), ${(result.json["rows"] as? Number)?.toInt() ?: 0} fake row(s)" +
+                    if (warnings.isEmpty()) "" else "  ⚠ " + warnings.joinToString("; "))
+                if (pdf || !JBCefApp.isSupported()) {
+                    BrowserUtil.browse(output)
+                    return@invokeLater
+                }
+                val dialog = preview?.takeIf { it.isShowing } ?: ReportPreviewDialog(project, file.nameWithoutExtension).also { preview = it; it.show() }
+                dialog.load(output)
+            }, { project.isDisposed })
+        }
+    }
+
+    // ------------------------------------------------------------ araç çubuğu
+
+    private fun action(text: String, description: String, icon: javax.swing.Icon?, run: () -> Unit) = object : AnAction(text, description, icon), DumbAware {
+        override fun actionPerformed(e: AnActionEvent) = run()
+        override fun getActionUpdateThread() = ActionUpdateThread.EDT
+    }
+
+    private fun toolbar(): JComponent {
+
+        val bands = DefaultActionGroup("Bands", true).apply {
+            templatePresentation.icon = AllIcons.Actions.GroupBy
+            for ((slot, label) in listOf(
+                "reportHeader" to "Report Header", "pageHeader" to "Page Header", "detail" to "Detail",
+                "reportFooter" to "Report Footer", "pageFooter" to "Page Footer", "noData" to "No Data",
+            )) {
+                add(object : ToggleAction(label), DumbAware {
+                    override fun isSelected(e: AnActionEvent) = model?.root?.get(slot) != null
+                    override fun setSelected(e: AnActionEvent, state: Boolean) {
+                        val current = model ?: return
+                        if (state) current.addBand(slot) else current.removeBand(slot)
+                        canvas.select(if (state) slot else null, null)
+                        changed(if (state) "Add $label" else "Remove $label")
+                    }
+                    override fun getActionUpdateThread() = ActionUpdateThread.EDT
+                })
+            }
+        }
+
+        val group = DefaultActionGroup().apply {
+            // IDE'nin geri al / yinele eylemleri (her tasarım değişikliği tek adım)
+            ActionManager.getInstance().getAction("\$Undo")?.let { add(it) }
+            ActionManager.getInstance().getAction("\$Redo")?.let { add(it) }
+            add(action("Cut", "Cuts the selected items", AllIcons.Actions.MenuCut) { canvas.cutSelected() })
+            add(action("Copy", "Copies the selected items", AllIcons.Actions.Copy) { canvas.copySelected() })
+            add(action("Paste", "Pastes into the selected band", AllIcons.Actions.MenuPaste) { canvas.paste() })
+            add(Separator.create())
+            add(action("Styles…", "Named styles used by items and formatting rules", AllIcons.General.Settings) { editStyles() })
+            add(action("Translations…", "Texts of the report in other languages", AllIcons.Actions.Edit) { editTranslations() })
+            add(Separator.create())
+            add(action("Preview", "Renders the report with fake data (canfxgen report preview)", AllIcons.Actions.Preview) { runPreview(pdf = false) })
+            add(action("Preview PDF", "Renders the report with fake data as PDF", AllIcons.Actions.Download) { runPreview(pdf = true) })
+            add(action("Preview Excel", "Renders the report with fake data as an Excel file", AllIcons.FileTypes.Text) { runPreview("xlsx") })
+            add(action("Validate", "Checks the report with the runtime engine (canfxgen report validate)", AllIcons.Actions.Checked) { scheduleValidate() })
+            add(Separator.create())
+            add(bands)
+            add(Separator.create())
+            add(action("Zoom In", "Zoom in", AllIcons.General.ZoomIn) { zoom(0.25) })
+            add(action("Zoom Out", "Zoom out", AllIcons.General.ZoomOut) { zoom(-0.25) })
+            add(action("Reload Fields", "Reads the [ReportSource] types again", AllIcons.Actions.Refresh) { loadSources() })
+        }
+        return ActionManager.getInstance().createActionToolbar("CanFxReportDesigner", group, true).apply { targetComponent = this@ReportDesignerPanel }.component
+    }
+
+    private class MessageRenderer : ColoredListCellRenderer<String>() {
+        override fun customizeCellRenderer(list: JList<out String>, value: String?, index: Int, selected: Boolean, hasFocus: Boolean) {
+            value ?: return
+            append(value, when {
+                value.startsWith("✖") -> SimpleTextAttributes.ERROR_ATTRIBUTES
+                value.startsWith("⚠") -> SimpleTextAttributes(SimpleTextAttributes.STYLE_PLAIN, com.intellij.ui.JBColor.ORANGE)
+                else -> SimpleTextAttributes.REGULAR_ATTRIBUTES
+            })
+        }
+    }
+}
+
+// ====================================================================== önizleme penceresi
+
+/** HTML önizleme (JCEF). Pencere açıkken yeni önizleme aynı pencerede yenilenir. */
+internal class ReportPreviewDialog(project: Project, name: String) : DialogWrapper(project, false) {
+    private val browser = JBCefBrowser()
+
+    init {
+        title = "Preview: $name (fake data)"
+        isModal = false
+        Disposer.register(disposable, browser)
+        init()
+    }
+
+    fun load(file: File) = browser.loadURL(file.toURI().toString() + "?t=" + System.currentTimeMillis())
+
+    override fun createCenterPanel(): JComponent = browser.component.apply { preferredSize = Dimension(JBUI.scale(1000), JBUI.scale(760)) }
+
+    override fun createActions() = arrayOf(okAction)
+}

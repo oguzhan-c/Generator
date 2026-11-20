@@ -1,0 +1,374 @@
+// ReportProperties.kt: Property Grid: seçili öğenin, bandın ya da raporun ayarları, kategorilere ayrılmış (ağaçta doğrudan değiştirilir).
+package com.canfx.canfxgen.report
+
+import com.intellij.openapi.ui.ComboBox
+import com.intellij.ui.BooleanTableCellRenderer
+import com.intellij.ui.JBColor
+import com.intellij.ui.components.JBCheckBox
+import com.intellij.ui.components.JBTextField
+import com.intellij.ui.table.JBTable
+import java.awt.Color
+import java.awt.Component
+import java.awt.Font
+import javax.swing.DefaultCellEditor
+import javax.swing.JTable
+import javax.swing.table.AbstractTableModel
+import javax.swing.table.DefaultTableCellRenderer
+import javax.swing.table.TableCellEditor
+import javax.swing.table.TableCellRenderer
+
+/** Özelliğin türü: değerin nasıl gösterilip yazılacağı. */
+internal enum class PropertyKind { Number, OptionalNumber, Bool, Text, OptionalText, Choice, OptionalChoice }
+
+/**
+ * Bir özellik: [target] nesnesindeki [key]. [read] / [write] verilirse değer özel çevrilir (ör. Matrix'in gruplarını
+ * "kategori; yıl" diye yazmak). [category] Property Grid'deki grup (Data, Appearance, Layout, Behavior ...).
+ */
+internal class PropertySpec(
+    val label: String,
+    val target: MutableMap<String, Any?>,
+    val key: String,
+    val kind: PropertyKind,
+    val default: Any? = null,
+    val options: List<String> = emptyList(),
+    val read: (() -> String)? = null,
+    val write: ((String) -> Unit)? = null,
+    val category: String = "Misc",
+    val expression: ExpressionMode = ExpressionMode.None,
+)
+
+/**
+ * Property Grid (DevExpress'teki gibi): kategoriler sabit sırayla başlık satırı olarak, altında ad / değer. Değer
+ * değişince [onChange] çağrılır (dosyaya yazılır).
+ */
+internal class PropertyTable(
+    private val onChange: (String) -> Unit,
+    private val openExpression: (PropertySpec, String) -> String?,
+) : JBTable() {
+    /** Satır: kategori başlığı (String) ya da özellik. */
+    private var rows: List<Any> = emptyList()
+    private var specs: List<PropertySpec> = emptyList()
+
+    /** Alfabetik görünüm (DevExpress'teki A-Z düğmesi): kategori başlıkları olmadan, ada göre sıralı. */
+    var alphabetical = false
+        set(value) {
+            field = value
+            show(specs)
+        }
+
+    private val tableModel = object : AbstractTableModel() {
+        override fun getRowCount() = rows.size
+        override fun getColumnCount() = 2
+        override fun getColumnName(column: Int) = if (column == 0) "Property" else "Value"
+        override fun isCellEditable(row: Int, column: Int) = column == 1 && rows[row] is PropertySpec
+
+        override fun getValueAt(row: Int, column: Int): Any? {
+            val spec = rows[row] as? PropertySpec ?: return if (column == 0) rows[row] else ""
+            if (column == 0) return spec.label
+            spec.read?.let { return it() }
+            val value = spec.target[spec.key] ?: spec.default
+            return when (spec.kind) {
+                PropertyKind.Bool -> value as? Boolean ?: false
+                PropertyKind.Number, PropertyKind.OptionalNumber -> (value as? Number)?.let { ReportJson.number(it.toDouble()) } ?: ""
+                else -> value?.toString() ?: ""
+            }
+        }
+
+        override fun setValueAt(value: Any?, row: Int, column: Int) {
+            val spec = rows[row] as? PropertySpec ?: return
+            val text = value?.toString()?.trim() ?: ""
+            if (spec.write != null) {
+                spec.write?.invoke(text)
+            } else {
+                val converted: Any? = when (spec.kind) {
+                    PropertyKind.Bool -> value as? Boolean ?: text.toBoolean()
+                    PropertyKind.Number -> text.replace(',', '.').toDoubleOrNull() ?: return
+                    PropertyKind.OptionalNumber -> if (text.isEmpty()) null else text.replace(',', '.').toDoubleOrNull() ?: return
+                    PropertyKind.OptionalText, PropertyKind.OptionalChoice -> text.ifEmpty { null }
+                    PropertyKind.Text, PropertyKind.Choice -> text
+                }
+                if (spec.target[spec.key] == converted) return
+                spec.target[spec.key] = converted
+            }
+            fireTableRowsUpdated(row, row)
+            onChange(spec.label)
+        }
+    }
+
+    private val headerRenderer = object : DefaultTableCellRenderer() {
+        override fun getTableCellRendererComponent(table: JTable, value: Any?, isSelected: Boolean, hasFocus: Boolean, row: Int, column: Int): Component {
+            super.getTableCellRendererComponent(table, if (column == 0) value else "", false, false, row, column)
+            font = font.deriveFont(Font.BOLD)
+            background = JBColor(Color(0xEEF0F3), Color(0x3A3D41))
+            return this
+        }
+    }
+
+    init {
+        model = tableModel
+        setShowGrid(true)
+        gridColor = JBColor(Color(0xE3E5E8), Color(0x45484D))
+        columnModel.getColumn(0).preferredWidth = 120
+        columnModel.getColumn(1).preferredWidth = 160
+        putClientProperty("terminateEditOnFocusLost", true)
+    }
+
+    fun show(specs: List<PropertySpec>) {
+        if (isEditing) cellEditor?.stopCellEditing()
+        this.specs = specs
+        rows = if (alphabetical) specs.sortedBy { it.label.lowercase() } else buildList {
+            for ((category, items) in specs.groupBy { it.category }.toSortedMap(compareBy<String>({ CATEGORIES.indexOf(it).let { i -> if (i < 0) 99 else i } }, { it }))) {
+                add(category)
+                addAll(items)
+            }
+        }
+        tableModel.fireTableDataChanged()
+    }
+
+    /** Sürükleme sırasında X / Y / genişlik değerleri canlı yenilensin. */
+    fun refreshValues() {
+        if (!isEditing && rows.isNotEmpty()) tableModel.fireTableRowsUpdated(0, rows.size - 1)
+    }
+
+    override fun getCellEditor(row: Int, column: Int): TableCellEditor {
+        val spec = rows.getOrNull(row) as? PropertySpec ?: return super.getCellEditor(row, column)
+        if (spec.expression != ExpressionMode.None) return ExpressionCellEditor(spec)
+        return when (spec.kind) {
+            PropertyKind.Bool -> DefaultCellEditor(JBCheckBox())
+            PropertyKind.Choice, PropertyKind.OptionalChoice -> DefaultCellEditor(ComboBox((if (spec.kind == PropertyKind.OptionalChoice) listOf("") else emptyList<String>()).plus(spec.options).toTypedArray()))
+            else -> DefaultCellEditor(JBTextField())
+        }
+    }
+
+    override fun getCellRenderer(row: Int, column: Int): TableCellRenderer {
+        val entry = rows.getOrNull(row)
+        return when {
+            entry is String -> headerRenderer
+            column == 1 && (entry as? PropertySpec)?.kind == PropertyKind.Bool -> BooleanTableCellRenderer()
+            else -> super.getCellRenderer(row, column)
+        }
+    }
+
+    /** İfade alanı: metin kutusu + "…" düğmesi (Expression Editor). */
+    private inner class ExpressionCellEditor(private val spec: PropertySpec) : javax.swing.AbstractCellEditor(), TableCellEditor {
+        private val field = JBTextField()
+        private val panel = javax.swing.JPanel(java.awt.BorderLayout()).apply {
+            add(field, java.awt.BorderLayout.CENTER)
+            add(javax.swing.JButton("…").apply {
+                margin = com.intellij.util.ui.JBUI.insets(0, 4)
+                toolTipText = "Expression Editor"
+                addActionListener {
+                    openExpression(spec, field.text)?.let {
+                        field.text = it
+                        stopCellEditing()
+                    }
+                }
+            }, java.awt.BorderLayout.EAST)
+        }
+
+        override fun getCellEditorValue(): Any = field.text
+
+        override fun getTableCellEditorComponent(table: JTable, value: Any?, isSelected: Boolean, row: Int, column: Int): Component {
+            field.text = value?.toString() ?: ""
+            return panel
+        }
+    }
+
+    private companion object {
+        val CATEGORIES = listOf("Data", "Appearance", "Layout", "Behavior", "Page", "Group", "Misc")
+    }
+}
+
+/** Seçime göre özellik listeleri (kategorili). */
+internal object ReportPropertySpecs {
+    /** Üç durumlu (boş / true / false) mantıksal değer: boşsa öğenin değeri geçerli. */
+    private fun triState(target: MutableMap<String, Any?>, label: String, key: String) = PropertySpec(
+        label, target, key, PropertyKind.OptionalChoice, options = listOf("true", "false"), category = "Appearance",
+        read = { (target[key] as? Boolean)?.toString() ?: "" },
+        write = { text -> if (text.isEmpty()) target.remove(key) else target[key] = text.toBoolean() },
+    )
+
+    /** Adlı biçimin (styles) değerleri: boş bırakılan öğenin ya da varsayılanın değerini kullanır. */
+    fun style(style: MutableMap<String, Any?>): List<PropertySpec> = listOf(
+        spec("Appearance", "Font size (pt)", style, "fontSize", PropertyKind.OptionalNumber),
+        triState(style, "Bold", "bold"),
+        triState(style, "Italic", "italic"),
+        spec("Appearance", "Fore color", style, "color", PropertyKind.OptionalText),
+        spec("Appearance", "Back color", style, "background", PropertyKind.OptionalText),
+        spec("Appearance", "Text align", style, "align", PropertyKind.OptionalChoice, options = aligns),
+        spec("Appearance", "Vertical align", style, "verticalAlign", PropertyKind.OptionalChoice, options = verticalAligns),
+        spec("Appearance", "Border width (pt)", style, "borderWidth", PropertyKind.OptionalNumber),
+        spec("Appearance", "Border color", style, "borderColor", PropertyKind.OptionalText),
+        spec("Appearance", "Borders", style, "borderSides", PropertyKind.OptionalText),
+        spec("Layout", "Padding (mm)", style, "padding", PropertyKind.OptionalNumber),
+        spec("Appearance", "Font family", style, "fontFamily", PropertyKind.OptionalText),
+    )
+
+    private val aligns = listOf("Left", "Center", "Right")
+    private val verticalAligns = listOf("Top", "Middle", "Bottom")
+    private val aggregates = listOf("Sum", "Count", "CountDistinct", "Average", "Min", "Max", "Median", "Percentile", "StdDev", "Var", "ApproxCountDistinct", "ApproxMedian", "ApproxPercentile")
+
+    private fun spec(
+        category: String, label: String, target: MutableMap<String, Any?>, key: String, kind: PropertyKind, default: Any? = null,
+        options: List<String> = emptyList(), expression: ExpressionMode = ExpressionMode.None,
+    ) = PropertySpec(label, target, key, kind, default, options, category = category, expression = expression)
+
+    /** Raporun kendisi (seçim yok): ad, başlık, kaynak, kültür, sayfa. */
+    fun report(model: ReportModel, sources: List<String>): List<PropertySpec> {
+        val root = model.root
+        val page = model.page
+        return listOf(
+            spec("Data", "Data source", root, "dataSource", PropertyKind.OptionalChoice, options = sources),
+            spec("Data", "Filter (expression)", root, "filterExpression", PropertyKind.OptionalText, expression = ExpressionMode.Expression),
+            spec("Misc", "Name", root, "name", PropertyKind.OptionalText),
+            spec("Misc", "Title", root, "title", PropertyKind.OptionalText),
+            spec("Misc", "Culture", root, "culture", PropertyKind.OptionalText),
+            spec("Appearance", "Font family", root, "font", PropertyKind.OptionalText),
+            spec("Page", "Paper", page, "size", PropertyKind.Choice, "A4", listOf("A4", "A3", "A5", "Letter", "Legal", "Custom")),
+            spec("Page", "Orientation", page, "orientation", PropertyKind.Choice, "Portrait", listOf("Portrait", "Landscape")),
+            spec("Page", "Width (Custom, mm)", page, "width", PropertyKind.Number, 0.0),
+            spec("Page", "Height (Custom, mm)", page, "height", PropertyKind.Number, 0.0),
+            spec("Page", "Margin left", page, "marginLeft", PropertyKind.Number, 15.0),
+            spec("Page", "Margin top", page, "marginTop", PropertyKind.Number, 15.0),
+            spec("Page", "Margin right", page, "marginRight", PropertyKind.Number, 15.0),
+            spec("Page", "Margin bottom", page, "marginBottom", PropertyKind.Number, 15.0),
+        )
+    }
+
+    /** Bant (ve grup bandıysa grubun ayarları). */
+    fun band(model: ReportModel, ref: BandRef): List<PropertySpec> = buildList {
+        val band = ref.band
+        add(spec("Layout", "Height (mm)", band, "height", PropertyKind.Number, 10.0))
+        add(spec("Behavior", "Can grow", band, "canGrow", PropertyKind.Bool, true))
+        add(spec("Behavior", "Can shrink", band, "canShrink", PropertyKind.Bool, false))
+        add(spec("Behavior", "Keep together", band, "keepTogether", PropertyKind.Bool, true))
+        add(spec("Behavior", "New page before", band, "pageBreakBefore", PropertyKind.Bool, false))
+        add(spec("Behavior", "New page after", band, "pageBreakAfter", PropertyKind.Bool, false))
+        add(spec("Behavior", "Visible (expression)", band, "visible", PropertyKind.OptionalText, expression = ExpressionMode.Expression))
+        add(spec("Appearance", "Background", band, "background", PropertyKind.OptionalText))
+        if (ref.page) {
+            add(spec("Behavior", "Print on first page", band, "printOnFirstPage", PropertyKind.Bool, true))
+            add(spec("Behavior", "Print on last page", band, "printOnLastPage", PropertyKind.Bool, true))
+        }
+        Regex("""groups\[(\d+)]\..*""").matchEntire(ref.slot)?.let { match ->
+            model.groups.getOrNull(match.groupValues[1].toInt()).mutableObj()?.let { group ->
+                add(spec("Group", "Group by (expression)", group, "expression", PropertyKind.Text, expression = ExpressionMode.Expression))
+                add(spec("Group", "Descending", group, "descending", PropertyKind.Bool, false))
+                add(spec("Group", "Keep group together", group, "keepTogether", PropertyKind.Bool, false))
+                add(spec("Group", "New page per group", group, "pageBreakBefore", PropertyKind.Bool, false))
+                add(spec("Group", "Repeat header on new page", group, "repeatHeader", PropertyKind.Bool, true))
+            }
+        }
+    }
+
+    /** Öğe: ortak konum ve türüne göre ayarlar. */
+    fun item(item: MutableMap<String, Any?>, styles: List<String> = emptyList()): List<PropertySpec> = buildList {
+        add(spec("Misc", "Name", item, "name", PropertyKind.OptionalText))
+        add(spec("Layout", "X (mm)", item, "x", PropertyKind.Number, 0.0))
+        add(spec("Layout", "Y (mm)", item, "y", PropertyKind.Number, 0.0))
+        add(spec("Layout", "Width (mm)", item, "width", PropertyKind.Number, 30.0))
+        add(spec("Layout", "Height (mm)", item, "height", PropertyKind.Number, 6.0))
+        add(spec("Behavior", "Visible (expression)", item, "visible", PropertyKind.OptionalText, expression = ExpressionMode.Expression))
+        when (item.text("type")) {
+            "line" -> {
+                add(spec("Appearance", "Color", item, "color", PropertyKind.Text, "#000000"))
+                add(spec("Appearance", "Thickness (pt)", item, "thickness", PropertyKind.Number, 0.5))
+            }
+            "rectangle" -> {
+                add(spec("Appearance", "Fill", item, "fill", PropertyKind.OptionalText))
+                add(spec("Appearance", "Border color", item, "borderColor", PropertyKind.OptionalText, "#000000"))
+                add(spec("Appearance", "Border width (pt)", item, "borderWidth", PropertyKind.Number, 0.5))
+            }
+            "table" -> {
+                add(PropertySpec("Columns (mm)", item, "columns", PropertyKind.Text, category = "Layout",
+                    read = { item["columns"].mutableArr().orEmpty().mapNotNull { (it as? Number)?.toDouble() }.joinToString("; ") { ReportJson.number(it) } },
+                    write = { text -> item["columns"] = ArrayList<Any?>(text.split(';', ' ').mapNotNull { it.trim().replace(',', '.').toDoubleOrNull() }) }))
+                add(spec("Appearance", "Font size", item, "fontSize", PropertyKind.Number, 9.0))
+                add(spec("Appearance", "Border width (pt)", item, "borderWidth", PropertyKind.Number, 0.5))
+                add(spec("Appearance", "Border color", item, "borderColor", PropertyKind.Text, "#000000"))
+                add(spec("Appearance", "Padding (mm)", item, "padding", PropertyKind.Number, 1.0))
+            }
+            "matrix" -> {
+                add(dimensions("Rows (fields)", item, "rows"))
+                add(dimensions("Columns (fields)", item, "columns"))
+                add(PropertySpec("Values", item, "measures", PropertyKind.Text, category = "Data",
+                    read = { item["measures"].mutableArr().orEmpty().mapNotNull { it.mutableObj() }.joinToString("; ") { "${it.text("aggregate") ?: "Count"}(${it.text("field") ?: ""})" } },
+                    write = { text -> item["measures"] = measures(text) }))
+                add(spec("Behavior", "Subtotals", item, "showSubtotals", PropertyKind.Bool, true))
+                add(spec("Behavior", "Row grand total", item, "showRowGrandTotal", PropertyKind.Bool, true))
+                add(spec("Behavior", "Column grand total", item, "showColumnGrandTotal", PropertyKind.Bool, true))
+                add(spec("Layout", "Row header width", item, "rowHeaderWidth", PropertyKind.Number, 35.0))
+                add(spec("Layout", "Column width", item, "columnWidth", PropertyKind.Number, 22.0))
+                add(spec("Appearance", "Font size", item, "fontSize", PropertyKind.Number, 8.0))
+            }
+            "chart" -> {
+                add(spec("Data", "Kind", item, "kind", PropertyKind.Choice, "Column", listOf("Column", "Bar", "Line", "Area", "Pie", "Doughnut")))
+                add(spec("Data", "Category (expression)", item, "category", PropertyKind.Text, "", expression = ExpressionMode.Expression))
+                add(spec("Data", "Category format", item, "categoryFormat", PropertyKind.OptionalText))
+                add(PropertySpec("Series", item, "series", PropertyKind.Text, category = "Data",
+                    read = {
+                        item["series"].mutableArr().orEmpty().mapNotNull { it.mutableObj() }
+                            .joinToString("; ") { s -> (s.text("value") ?: "Count()") + (s.text("caption")?.let { " as $it" } ?: "") }
+                    },
+                    write = { text ->
+                        // "Sum([amount]) as Tutar; Count()"
+                        item["series"] = ArrayList<Any?>(text.split(';').map { it.trim() }.filter { it.isNotEmpty() }.map { part ->
+                            val caption = part.substringAfter(" as ", "").trim()
+                            linkedMapOf<String, Any?>("value" to part.substringBefore(" as ").trim()).apply { if (caption.isNotEmpty()) put("caption", caption) }
+                        })
+                    }))
+                add(spec("Data", "Max categories", item, "maxCategories", PropertyKind.Number, 30.0))
+                add(spec("Appearance", "Title", item, "title", PropertyKind.OptionalText))
+                add(spec("Appearance", "Value format", item, "format", PropertyKind.OptionalText))
+                add(spec("Appearance", "Font size", item, "fontSize", PropertyKind.Number, 7.0))
+                add(spec("Behavior", "Show legend", item, "showLegend", PropertyKind.Bool, true))
+                add(spec("Behavior", "Show values", item, "showValues", PropertyKind.Bool, false))
+            }
+            "subreport" -> {
+                add(spec("Data", "Report name", item, "reportName", PropertyKind.OptionalText))
+                add(PropertySpec("Parameters", item, "parameters", PropertyKind.Text, category = "Data",
+                    read = { item["parameters"].mutableObj().orEmpty().entries.joinToString("; ") { "${it.key}=${it.value}" } },
+                    write = { text ->
+                        item["parameters"] = LinkedHashMap<String, Any?>().apply {
+                            text.split(';').map { it.trim() }.filter { '=' in it }.forEach { put(it.substringBefore('=').trim(), it.substringAfter('=').trim()) }
+                        }
+                    }))
+            }
+            else -> {
+                add(spec("Data", "Text", item, "text", PropertyKind.Text, "", expression = ExpressionMode.Template))
+                add(spec("Data", "Format", item, "format", PropertyKind.OptionalText))
+                add(spec("Appearance", "Font family", item, "fontFamily", PropertyKind.OptionalText))
+                add(spec("Appearance", "Font size", item, "fontSize", PropertyKind.OptionalNumber))
+                add(spec("Appearance", "Bold", item, "bold", PropertyKind.Bool, false))
+                add(spec("Appearance", "Italic", item, "italic", PropertyKind.Bool, false))
+                add(spec("Appearance", "Text align", item, "align", PropertyKind.OptionalChoice, options = aligns))
+                add(spec("Appearance", "Vertical align", item, "verticalAlign", PropertyKind.OptionalChoice, options = verticalAligns))
+                add(spec("Appearance", "Fore color", item, "color", PropertyKind.OptionalText))
+                add(spec("Appearance", "Back color", item, "background", PropertyKind.OptionalText))
+                add(spec("Appearance", "Border width (pt)", item, "borderWidth", PropertyKind.OptionalNumber))
+                add(spec("Appearance", "Border color", item, "borderColor", PropertyKind.OptionalText))
+                add(spec("Appearance", "Borders", item, "borderSides", PropertyKind.OptionalText))
+                add(spec("Appearance", "Style", item, "style", PropertyKind.OptionalChoice, options = styles))
+                add(spec("Behavior", "Can grow", item, "canGrow", PropertyKind.Bool, true))
+                add(spec("Behavior", "Can shrink", item, "canShrink", PropertyKind.Bool, false))
+                add(spec("Behavior", "Word wrap", item, "wordWrap", PropertyKind.Bool, true))
+            }
+        }
+    }
+
+    /** Matrix grupları "kategori; yıl" diye yazılır; var olan grubun diğer ayarları (tarih aralığı, Top N) korunur. */
+    private fun dimensions(label: String, item: MutableMap<String, Any?>, key: String) = PropertySpec(label, item, key, PropertyKind.Text, category = "Data",
+        read = { item[key].mutableArr().orEmpty().mapNotNull { it.mutableObj()?.text("field") }.joinToString("; ") },
+        write = { text ->
+            val existing = item[key].mutableArr().orEmpty().mapNotNull { it.mutableObj() }.associateBy { it.text("field") }
+            item[key] = ArrayList<Any?>(text.split(';').map { it.trim() }.filter { it.isNotEmpty() }.map { existing[it] ?: linkedMapOf<String, Any?>("field" to it) })
+        })
+
+    /** "Sum(amount); Count()" → değer listesi. Bilinmeyen özet adı Sum sayılır. */
+    private fun measures(text: String): ArrayList<Any?> = ArrayList<Any?>(text.split(';').map { it.trim() }.filter { it.isNotEmpty() }.map { part ->
+        val name = part.substringBefore('(').trim()
+        val field = part.substringAfter('(', "").substringBefore(')').trim().removePrefix("[").removeSuffix("]")
+        val aggregate = aggregates.firstOrNull { it.equals(name, ignoreCase = true) } ?: "Sum"
+        linkedMapOf<String, Any?>("field" to field.ifEmpty { null }, "aggregate" to aggregate)
+    })
+}

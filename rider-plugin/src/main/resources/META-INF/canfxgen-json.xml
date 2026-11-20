@@ -1,0 +1,6 @@
+<!-- JSON eklentisi yüklüyse: .cfxreport dosyaları JSON dosya tipiyle açılır (Text sekmesinde renk ve biçimlendirme). -->
+<idea-plugin>
+  <extensions defaultExtensionNs="com.intellij">
+    <fileType name="JSON" extensions="cfxreport"/>
+  </extensions>
+</idea-plugin>

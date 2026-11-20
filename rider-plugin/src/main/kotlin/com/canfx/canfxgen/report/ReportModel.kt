@@ -1,0 +1,132 @@
+// ReportModel.kt: Rapor dosyasının ağacı üzerinde tasarımcının işlemleri: bantlar, öğeler, sayfa ölçüleri (mm).
+package com.canfx.canfxgen.report
+
+/**
+ * Bant: dosyadaki yeri ([slot]: `reportHeader`, `groups[0].header` ...), görünen adı ve ağaçtaki nesnesi.
+ * Sayfa başlığı / altlığı her sayfada basılır ([page]).
+ */
+internal data class BandRef(val slot: String, val label: String, val band: MutableMap<String, Any?>, val page: Boolean)
+
+/**
+ * `.cfxreport` dosyasının ağacı (JSON okuyucunun verdiği LinkedHashMap / ArrayList). Tasarımcı yalnızca bu ağacı
+ * değiştirir; dosyaya [ReportJson] yazar. Bilinmeyen alanlar olduğu gibi korunur (yeni CanFx sürümlerinin alanları kaybolmaz).
+ * Ölçüler milimetre.
+ */
+internal class ReportModel(val root: MutableMap<String, Any?>) {
+    val page: MutableMap<String, Any?>
+        get() = root["page"].mutableObj() ?: linkedMapOf<String, Any?>().also { root["page"] = it }
+
+    /** Kağıt (mm): <c>ReportPage.PaperMillimeters</c> ile aynı kural. */
+    val paper: Pair<Double, Double>
+        get() {
+            val (w, h) = when (page.text("size") ?: "A4") {
+                "A3" -> 297.0 to 420.0
+                "A5" -> 148.0 to 210.0
+                "Letter" -> 215.9 to 279.4
+                "Legal" -> 215.9 to 355.6
+                "Custom" -> page.num("width") to page.num("height")
+                else -> 210.0 to 297.0
+            }
+            val landscape = page.text("orientation") == "Landscape"
+            return if (landscape) maxOf(w, h) to minOf(w, h) else minOf(w, h) to maxOf(w, h)
+        }
+
+    /** Kenar boşlukları içindeki genişlik (mm). */
+    val contentWidth: Double
+        get() = maxOf(20.0, paper.first - page.num("marginLeft", 15.0) - page.num("marginRight", 15.0))
+
+    val groups: MutableList<Any?>
+        get() = root["groups"].mutableArr() ?: arrayListOf<Any?>().also { root["groups"] = it }
+
+    val dataSource: String? get() = root.text("dataSource")
+
+    /** Bantlar basılış düzeninde: rapor başlığı, sayfa başlığı, grup başlıkları, detay, grup altlıkları, rapor altlığı, sayfa altlığı, veri yok. */
+    fun bands(): List<BandRef> = buildList {
+        fun band(slot: String, label: String, value: Any?, page: Boolean = false) {
+            value.mutableObj()?.let { add(BandRef(slot, label, it, page)) }
+        }
+        band("reportHeader", "Report Header", root["reportHeader"])
+        band("pageHeader", "Page Header", root["pageHeader"], page = true)
+        groups.forEachIndexed { i, g -> band("groups[$i].header", "Group Header: ${g.mutableObj()?.text("expression") ?: "?"}", g.mutableObj()?.get("header")) }
+        band("detail", "Detail", root["detail"])
+        groups.indices.reversed().forEach { i -> band("groups[$i].footer", "Group Footer: ${groups[i].mutableObj()?.text("expression") ?: "?"}", groups[i].mutableObj()?.get("footer")) }
+        band("reportFooter", "Report Footer", root["reportFooter"])
+        band("pageFooter", "Page Footer", root["pageFooter"], page = true)
+        band("noData", "No Data", root["noData"])
+    }
+
+    fun band(slot: String): BandRef? = bands().firstOrNull { it.slot == slot }
+
+    /** Bandı ekler (yoksa): yükseklik 10 mm, öğesiz. Grup bantları için [slot] `groups[i].header` / `groups[i].footer`. */
+    fun addBand(slot: String) {
+        val band = linkedMapOf<String, Any?>("height" to 10.0, "items" to arrayListOf<Any?>())
+        val match = Regex("""groups\[(\d+)]\.(header|footer)""").matchEntire(slot)
+        if (match != null) {
+            groups.getOrNull(match.groupValues[1].toInt()).mutableObj()?.put(match.groupValues[2], band)
+            return
+        }
+        if (root[slot] == null) root[slot] = band
+    }
+
+    fun removeBand(slot: String) {
+        val match = Regex("""groups\[(\d+)]\.(header|footer)""").matchEntire(slot)
+        if (match != null) {
+            groups.getOrNull(match.groupValues[1].toInt()).mutableObj()?.put(match.groupValues[2], null)
+            return
+        }
+        root[slot] = null
+    }
+
+    /** Grup ekler (en içe): başlık ve altlık bantlarıyla. */
+    fun addGroup(expression: String) {
+        groups.add(linkedMapOf<String, Any?>(
+            "expression" to expression,
+            "header" to linkedMapOf<String, Any?>("height" to 8.0, "items" to arrayListOf<Any?>(textItem(0.0, 1.0, 80.0, 6.0, "{$expression}").apply { put("bold", true) })),
+            "footer" to linkedMapOf<String, Any?>("height" to 8.0, "items" to arrayListOf<Any?>()),
+        ))
+    }
+
+    fun removeGroup(index: Int) {
+        if (index in groups.indices) groups.removeAt(index)
+    }
+
+    companion object {
+        fun items(band: MutableMap<String, Any?>): MutableList<Any?> =
+            band["items"].mutableArr() ?: arrayListOf<Any?>().also { band["items"] = it }
+
+        fun textItem(x: Double, y: Double, width: Double, height: Double, text: String) =
+            linkedMapOf<String, Any?>("type" to "text", "x" to x, "y" to y, "width" to width, "height" to height, "text" to text)
+
+        /** Araç kutusundan yeni öğe (mm). */
+        fun newItem(type: String, x: Double, y: Double, width: Double): MutableMap<String, Any?> = when (type) {
+            "line" -> linkedMapOf("type" to "line", "x" to x, "y" to y, "width" to minOf(60.0, width), "height" to 0.0)
+            "rectangle" -> linkedMapOf("type" to "rectangle", "x" to x, "y" to y, "width" to 40.0, "height" to 15.0)
+            "table" -> linkedMapOf(
+                "type" to "table", "x" to x, "y" to y, "width" to minOf(120.0, width), "height" to 12.0,
+                "columns" to arrayListOf<Any?>(60.0, 60.0),
+                "rows" to arrayListOf<Any?>(
+                    linkedMapOf("header" to true, "cells" to arrayListOf<Any?>(linkedMapOf<String, Any?>("text" to "Column 1"), linkedMapOf<String, Any?>("text" to "Column 2"))),
+                    linkedMapOf("repeat" to true, "cells" to arrayListOf<Any?>(linkedMapOf<String, Any?>("text" to ""), linkedMapOf<String, Any?>("text" to ""))),
+                ),
+            )
+            "matrix" -> linkedMapOf(
+                "type" to "matrix", "x" to x, "y" to y, "width" to minOf(150.0, width), "height" to 12.0,
+                "rows" to arrayListOf<Any?>(), "columns" to arrayListOf<Any?>(), "measures" to arrayListOf<Any?>(),
+            )
+            "chart" -> linkedMapOf(
+                "type" to "chart", "x" to x, "y" to y, "width" to minOf(120.0, width), "height" to 60.0, "kind" to "Column",
+                "category" to "", "series" to arrayListOf<Any?>(linkedMapOf<String, Any?>("value" to "Count()")),
+            )
+            "subreport" -> linkedMapOf("type" to "subreport", "x" to x, "y" to y, "width" to minOf(150.0, width), "height" to 10.0, "reportName" to "", "parameters" to linkedMapOf<String, Any?>())
+            else -> textItem(x, y, 40.0, 6.0, "Text")
+        }
+
+        /** Kopya (Duplicate): iç içe nesneler de kopyalanır. */
+        @Suppress("UNCHECKED_CAST")
+        fun deepCopy(value: Any?): Any? = when (value) {
+            is Map<*, *> -> LinkedHashMap<String, Any?>().also { copy -> value.forEach { (k, v) -> copy[k.toString()] = deepCopy(v) } }
+            is List<*> -> ArrayList<Any?>().also { copy -> value.forEach { copy.add(deepCopy(it)) } }
+            else -> value
+        }
+    }
+}
