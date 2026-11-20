@@ -29,7 +29,9 @@ using CanFx.Security.Events;
 using CanFx.Security.Passkeys;
 #endif
 #if (Reporting)
+using CanFx.Reporting;
 using CanFx.Reporting.AspNetCore;
+using CanFx.Reporting.Jobs;
 #endif
 #if (Settings)
 using CanFx.Settings;
@@ -157,6 +159,12 @@ builder.Services.AddCanSettings(s => s.UseDataProtection());
 
 // Dış servisler (Infrastructure): ayarı boş olan yerel karşılığıyla çalışır.
 InfrastructureStatus infrastructure = builder.Services.AddInfrastructureServices(config);
+#if (Reporting)
+
+// Rapor işleri: kuyruklu dışa aktarma (/api/reporting/exports) ve zamanlanmış e-posta gönderimi (/subscriptions).
+// İşler isteyen kullanıcının adına çalışır (yetki ve satır süzgeçleri korunur): kimlik kayıtlarından sonra kalmalı.
+builder.Services.AddCanReporting().AddReportJobs(o => o.MailFrom = config["Mail:From"]);
+#endif
 // canfxgen:webapi-services
 
 // HTTP: hız sınırı, idempotency, çıktı önbelleği + ETag + sıkıştırma, API sürümleri, OpenAPI.
@@ -301,7 +309,7 @@ app.MapCanFeatures("/api/features");
 app.MapCanSettings("/api/settings", o => o.AdminRole = Roles.Admin);
 #endif
 #if (Reporting)
-app.MapCanReporting("/api/reporting", o => o.AdminRole = Roles.Admin); // kaynaklar, çalıştır, dışa aktar, kayıtlı raporlar
+app.MapCanReporting("/api/reporting", o => o.AdminRole = Roles.Admin); // kaynaklar, çalıştır, dışa aktar, kayıtlı raporlar, belge raporları
 #endif
 app.MapFallback("/api/{**path}", () => TypedResults.NotFound()).ExcludeFromDescription(); // bilinmeyen API adresleri 404
 #if (Realtime)

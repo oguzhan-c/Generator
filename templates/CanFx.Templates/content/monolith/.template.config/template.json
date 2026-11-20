@@ -324,6 +324,13 @@
           ]
         },
         {
+          "condition": "(!Reporting)",
+          "exclude": [
+            "src/CanAppTemplate.Persistence/Reports/**",
+            "src/CanAppTemplate.Persistence/Fonts/**"
+          ]
+        },
+        {
           "condition": "(!Settings)",
           "exclude": [
             "src/CanAppTemplate.Application/Services/Settings/RuntimeSettings.cs"

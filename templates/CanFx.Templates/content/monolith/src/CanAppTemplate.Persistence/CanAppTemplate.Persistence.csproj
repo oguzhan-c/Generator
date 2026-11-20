@@ -9,6 +9,7 @@
     <PackageReference Include="CanFx.Security.EntityFrameworkCore" />
 <!--#if (Reporting)-->
     <PackageReference Include="CanFx.Reporting.EntityFrameworkCore" />
+    <PackageReference Include="CanFx.Reporting.Documents" />
 <!--#endif-->
 <!--#if (Settings)-->
     <PackageReference Include="CanFx.Settings.EntityFrameworkCore" />
@@ -16,5 +17,13 @@
     <!-- Veritabanı sağlayıcısının paketi: dotnet add package ile eklenir (Directory.Packages.props'taki açıklamaya bak). -->
     <PackageReference Include="Microsoft.Extensions.Configuration.Binder" />
   </ItemGroup>
+<!--#if (Reporting)-->
+
+  <!-- Belge raporları (Rider tasarımcısı / canfxgen report new) derlemeye gömülür; yazı tipleri çıktıya kopyalanır (PDF'e gömülür). -->
+  <ItemGroup>
+    <EmbeddedResource Include="Reports\**\*.cfxreport" />
+    <None Include="Fonts\**\*.ttf" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+<!--#endif-->
 
 </Project>

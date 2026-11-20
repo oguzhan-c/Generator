@@ -13,6 +13,7 @@ using CanFx.Persistence.RequestLogging;
 using CanFx.Persistence.Retention;
 #if (Reporting)
 using CanFx.Reporting;
+using CanFx.Reporting.Documents;
 using CanFx.Reporting.EntityFrameworkCore;
 #endif
 using CanFx.Security.Entities;
@@ -126,9 +127,22 @@ public static class PersistenceServiceRegistration
 #endif
 #if (Reporting)
 
-        // Raporlar: veri kaynakları ve kayıtlı raporlar (uçlar WebApi'de: /api/reporting).
+        // Raporlar: veri kaynakları, kayıtlı raporlar ve belge raporları (Reports/*.cfxreport; uçlar WebApi'de: /api/reporting).
         // TODO(canfxgen): Rapor veri kaynaklarını ekle: .AddSource("orders", sp => sp.GetRequiredService<BaseDbContext>().Orders.Select(...), o => o.Field(...))
-        services.AddCanReporting().UseEntityFrameworkStore<BaseDbContext>();
+        // Satır tipini [ReportSource("orders")] ile işaretlersen Rider'daki rapor tasarımcısı alanları görür.
+        CanReportingBuilder reporting = services.AddCanReporting()
+            .UseEntityFrameworkStore<BaseDbContext>()
+            .AddDocuments(typeof(PersistenceServiceRegistration).Assembly)
+            .AddDocumentCache(o => o.Duration = TimeSpan.FromMinutes(5)); // aynı rapor + parametre + kullanıcı: 5 dk yeniden basılmaz
+
+        // Fonts klasöründeki .ttf dosyaları (ör. Noto Sans): raporda "font": "Noto Sans" seçilir, PDF'e gömülür.
+        string fonts = Path.Combine(AppContext.BaseDirectory, "Fonts");
+        if (Directory.Exists(fonts))
+        {
+            var collection = new ReportFontCollection();
+            collection.AddDirectory(fonts);
+            reporting.AddFonts(collection);
+        }
 #endif
 #if (MultiTenancy)
 

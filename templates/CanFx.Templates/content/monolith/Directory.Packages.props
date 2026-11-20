@@ -63,6 +63,7 @@
 <!--#if (Reporting)-->
     <PackageVersion Include="CanFx.Reporting" Version="$(CanFxVersion)" />
     <PackageVersion Include="CanFx.Reporting.AspNetCore" Version="$(CanFxVersion)" />
+    <PackageVersion Include="CanFx.Reporting.Documents" Version="$(CanFxVersion)" />
     <PackageVersion Include="CanFx.Reporting.EntityFrameworkCore" Version="$(CanFxVersion)" />
 <!--#endif-->
 <!--#if (Redis)-->
