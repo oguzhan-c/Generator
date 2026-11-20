@@ -342,13 +342,14 @@ int ReportCommand(Arguments a)
         {
             string file = ReportFile(a);
             string format = a.Option("format") ?? "html";
-            if (format is not ("html" or "pdf"))
-                throw new GeneratorException($"--format html ya da pdf olmalı: {format}");
+            if (format is not ("html" or "pdf" or "xlsx" or "csv"))
+                throw new GeneratorException($"--format html, pdf, xlsx ya da csv olmalı: {format}");
             var options = new ReportPreviewOptions
             {
                 Count = a.Option("count") is { } c ? int.TryParse(c, out int count) && count >= 0 ? count : throw new GeneratorException($"--count sıfır ya da pozitif olmalı: {c}") : 50,
                 Seed = a.Option("seed") is { } sd ? ulong.TryParse(sd, out ulong seed) ? seed : throw new GeneratorException($"--seed pozitif bir tam sayı olmalı: {sd}") : CanFx.FakeData.Fake.DefaultSeed,
-                Pdf = format == "pdf",
+                Format = format,
+                Fonts = a.Option("fonts"),
                 Culture = a.Option("culture"),
                 Output = a.Option("output"),
                 Parameters = ReportDesigner.ParseParameters(a.Option("params")),
@@ -1005,8 +1006,9 @@ static string ReportHelp() => """
                                   Persistence/Reports); projeye EmbeddedResource satırı eklenir. --preview, --force
         validate <dosya>          Bütün hatalar (çalışma zamanıyla aynı denetim; alt raporlar dahil)
         preview <dosya>           Sahte veriyle önizleme (alan adından tür tahmini, CanFx.FakeData): --count <N> (50),
-                                  --seed <N>, --format html|pdf, --culture <kültür>, --output <dosya>,
-                                  --params "baslangic=2025-01-01; ulke=TR"
+                                  --seed <N>, --format html|pdf|xlsx|csv, --culture <kültür>, --output <dosya>,
+                                  --params "baslangic=2025-01-01; ulke=TR", --fonts <klasör> (varsayılan: ilk
+                                  Fonts klasörü; .ttf dosyaları PDF'e gömülür)
 
     ORTAK:
         --project <klasör>        Çözüm (varsayılan: dosyanın ya da çalışılan klasörün çözümü)

@@ -154,6 +154,28 @@ public sealed class ReportDesignerTests
     }
 
     [Fact]
+    public void Preview_writes_excel_and_csv_and_warns_about_missing_fonts()
+    {
+        using TestSolution solution = Solution();
+        var document = new ReportDocument
+        {
+            DataSource = "orders",
+            Font = "Noto Sans",
+            Detail = new ReportBand { Height = 6, Items = [new TextItem { Text = "{[status]}", Width = 40 }] },
+        };
+        solution.Write("src/Shop.Persistence/Reports/Liste.cfxreport", ReportDocumentJson.Serialize(document));
+        string file = Path.Combine(solution.Root, "src/Shop.Persistence/Reports/Liste.cfxreport");
+
+        ReportPreview xlsx = ReportDesigner.Preview(solution.Root, file, new ReportPreviewOptions { Count = 5, Format = "xlsx", Output = Path.Combine(solution.Root, "liste.xlsx") });
+        ReportPreview csv = ReportDesigner.Preview(solution.Root, file, new ReportPreviewOptions { Count = 5, Format = "csv", Output = Path.Combine(solution.Root, "liste.csv") });
+
+        Assert.Equal("PK", System.Text.Encoding.ASCII.GetString(File.ReadAllBytes(xlsx.Path), 0, 2)); // zip
+        Assert.Equal(5, File.ReadAllLines(csv.Path).Count(l => l.Length > 0));
+        Assert.Contains(csv.Warnings, w => w.Contains("Noto Sans", StringComparison.Ordinal));
+        Assert.Throws<GeneratorException>(() => ReportDesigner.Preview(solution.Root, file, new ReportPreviewOptions { Format = "docx" }));
+    }
+
+    [Fact]
     public void Reports_are_listed_and_parameters_parsed()
     {
         using TestSolution solution = Solution();

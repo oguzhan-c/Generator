@@ -385,16 +385,43 @@ public static class ReportDesigner
         var warnings = new List<string>();
         Dictionary<string, object?> parameters = SampleParameters(document, options.Parameters, warnings);
         CultureInfo culture = options.Culture is null ? CultureInfo.CurrentCulture : CultureInfo.GetCultureInfo(options.Culture);
-        var engine = new ReportDocumentEngine(new ReportEngineOptions { Culture = culture });
+        ReportFontCollection fonts = new();
+        if ((options.Fonts ?? FontsDirectory(root, file)) is { } fontsDirectory && Directory.Exists(fontsDirectory))
+            fonts.AddDirectory(fontsDirectory);
+        if (!string.IsNullOrWhiteSpace(document.Font) && !fonts.Contains(document.Font))
+            warnings.Add($"'{document.Font}' yazı tipi bulunamadı (Fonts klasörü): önizleme Helvetica ile.");
+
+        var engine = new ReportDocumentEngine(new ReportEngineOptions { Culture = culture }, fonts);
         PrintedDocument printed = engine.Render(document, data.Data[source.Name], parameters, options.Culture is null ? null : culture, data);
 
-        string output = options.Output ?? Path.Combine(Path.GetTempPath(), "canfxgen-preview", Path.GetFileNameWithoutExtension(file) + (options.Pdf ? ".pdf" : ".html"));
+        ReportDocumentFormat format = (options.Pdf ? "pdf" : options.Format).ToLowerInvariant() switch
+        {
+            "pdf" => ReportDocumentFormat.Pdf,
+            "xlsx" => ReportDocumentFormat.Xlsx,
+            "csv" => ReportDocumentFormat.Csv,
+            "html" => ReportDocumentFormat.Html,
+            string other => throw new GeneratorException($"--format html, pdf, xlsx ya da csv olmalı: {other}"),
+        };
+        string output = options.Output ?? Path.Combine(Path.GetTempPath(), "canfxgen-preview", Path.GetFileNameWithoutExtension(file) + ReportDocumentExporter.FileExtension(format));
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!);
-        if (options.Pdf)
-            File.WriteAllBytes(output, ReportDocumentExporter.ToPdf(printed));
-        else
-            File.WriteAllText(output, ReportDocumentExporter.ToHtml(printed));
+        File.WriteAllBytes(output, ReportDocumentExporter.Export(printed, format, fonts));
         return new ReportPreview(Path.GetFullPath(output), printed.Pages.Count, printed.RowCount, warnings);
+    }
+
+    /// <summary>Rapor dosyasının klasöründen kök klasöre kadar ilk <c>Fonts</c> klasörü.</summary>
+    private static string? FontsDirectory(string root, string file)
+    {
+        string top = Path.GetFullPath(root);
+        for (string? current = Path.GetDirectoryName(Path.GetFullPath(file)); current is not null; current = Path.GetDirectoryName(current))
+        {
+            string candidate = Path.Combine(current, "Fonts");
+            if (Directory.Exists(candidate))
+                return candidate;
+            if (string.Equals(current.TrimEnd(Path.DirectorySeparatorChar), top.TrimEnd(Path.DirectorySeparatorChar), StringComparison.Ordinal))
+                break;
+        }
+
+        return null;
     }
 
     private static ReportSourceModel? Source(IReadOnlyList<ReportSourceModel> sources, string? name) =>
@@ -520,8 +547,17 @@ public sealed record ReportPreviewOptions
     /// <summary>Tohum (aynı tohum → aynı veri).</summary>
     public ulong Seed { get; init; } = Fake.DefaultSeed;
 
-    /// <summary>PDF (yoksa HTML).</summary>
+    /// <summary>PDF (yoksa <see cref="Format"/>).</summary>
     public bool Pdf { get; init; }
+
+    /// <summary>Çıktı biçimi: <c>html</c>, <c>pdf</c>, <c>xlsx</c>, <c>csv</c>.</summary>
+    public string Format { get; init; } = "html";
+
+    /// <summary>
+    /// TrueType yazı tiplerinin klasörü; boşsa rapor dosyasının klasöründen yukarı doğru ilk <c>Fonts</c> klasörü
+    /// (uygulamada <c>AddFonts</c> ile verilenlerle aynı dosyalar).
+    /// </summary>
+    public string? Fonts { get; init; }
 
     /// <summary>Basılacak kültür (<c>en-US</c>); boşsa raporun kültürü ya da makinenin.</summary>
     public string? Culture { get; init; }
