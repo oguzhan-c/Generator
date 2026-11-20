@@ -3,6 +3,9 @@
     <!-- canfxgen: entity dosyalarını ayrıştırmak için (yalnızca sözdizimi ağacı; derleme yapılmaz) -->
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.9.0" />
 
+    <!-- canfxgen generate fake-data: şablonun kullandığı CanFx sürümüyle aynı (Directory.Build.props → CanFxVersion; Core önce yayınlanmalı) -->
+    <PackageVersion Include="CanFx.FakeData" Version="$(CanFxVersion)" />
+
     <!-- Test. xUnit v3: test projeleri kendi kendini çalıştıran exe'lerdir; Microsoft Testing Platform (global.json) ile çalışır -->
     <PackageVersion Include="xunit.v3" Version="4.0.2" />
   </ItemGroup>

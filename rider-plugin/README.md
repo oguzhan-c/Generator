@@ -6,7 +6,7 @@ CanFx çözümünde sağ tık (Solution Explorer ya da editör) → **CanFx** al
 | --- | --- | --- |
 | Add → **CanFx Entity** | Domain projesi (klasör ya da dosya) | `generate entity <Ad> --folder <klasör>` |
 | **Generate CRUD** | Entity dosyası | `crud` |
-| **Seed Data** | Entity dosyası | `generate seeder` (mevcut durumla açılır: başlangıç kayıtları tabloda, örnek veri türleri; önizlemeli) |
+| **Fake Data** | Entity dosyası | `generate fake-data` (kayıt sayısı, tohum, alan başına tür; örnek kayıt önizlemesi; HasData) |
 | **Mechanisms** | İstek dosyası, entity ya da `Features/{Özellik}` klasörü | `mechanisms` ile mevcut durum (açık / kapalı / karışık), değişenler `enable` / `disable` (önizlemeli) |
 | **Rate Limit** | İstek dosyası ya da controller (imleç bir action'daysa o action) | `rate-limit` (önizlemeli) |
 | **Database** | Çözümün herhangi bir yeri | `database postgres \| sqlserver` (5 dosyadaki hazır yorumlar açılır, diğeri kapanır; başka veritabanı elle) |

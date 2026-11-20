@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using CanFx.Generator.Engine;
 
 namespace CanFx.Generator.Tests;
@@ -435,7 +436,7 @@ public sealed class CrudGeneratorTests
     }
 
     [Fact]
-    public void Seeders_read_required_data_from_json_and_add_sample_data_in_development()
+    public void Fake_data_is_written_as_has_data_literals_and_is_reproducible()
     {
         using var solution = new TestSolution();
         solution.Write("src/Shop.Domain/Entities/Category.cs", """
@@ -443,7 +444,21 @@ public sealed class CrudGeneratorTests
 
             public class Category : Entity<Guid>
             {
+                public const int NameMaxLength = 12;
+
                 public string Name { get; set; } = "";
+                public string Slug { get; set; } = "";
+                public Guid? ParentId { get; set; }
+                public Category? Parent { get; set; }
+            }
+            """);
+        solution.Write("src/Shop.Domain/Entities/Listing.cs", """
+            namespace Shop.Domain.Entities;
+
+            public class Listing : Entity<Guid>
+            {
+                public int ItemId { get; set; }
+                public Product Item { get; set; } = null!;
             }
             """);
         solution.Write("src/Shop.Domain/Entities/Product.cs", """
@@ -451,138 +466,92 @@ public sealed class CrudGeneratorTests
 
             public enum ProductStatus { Draft, Active }
 
-            public class Product : FullAuditedEntity<Guid>
+            public class Product : FullAuditedEntity<int>
             {
-                public const int NameMaxLength = 80;
-
                 private Product() { }
 
                 public string Name { get; private set; } = "";
                 public decimal Price { get; private set; }
                 public Guid CategoryId { get; private set; }
                 public ProductStatus Status { get; private set; }
-
-                public static Product Create(string name, decimal price, Guid categoryId, ProductStatus status) =>
-                    new() { Name = name, Price = price, CategoryId = categoryId, Status = status };
+                public string? Note { get; private set; }
             }
             """);
         SolutionLayout layout = SolutionLayout.Find(solution.Root);
+        CrudGenerator.Plan(layout, EntityReader.Read(layout, "Category")).Apply();
+        CrudGenerator.Plan(layout, EntityReader.Read(layout, "Product")).Apply();
+        EntityModel product = EntityReader.Read(layout, "Product");
 
-        IReadOnlyList<ChangeResult> category = SeederGenerator.Plan(layout, EntityReader.Read(layout, "Category")).Apply();
+        // İlişkili entity'nin sahte verisi yokken: zorunlu ilişki üretilemez.
+        Assert.Throws<GeneratorException>(() => FakeDataGenerator.Plan(layout, product).Apply());
+
+        IReadOnlyList<ChangeResult> category = FakeDataGenerator.Plan(layout, EntityReader.Read(layout, "Category"), new FakeDataOptions { Count = 5 }).Apply();
         Assert.DoesNotContain(category, r => r.Kind == ChangeKind.Failed);
-        string categorySeeder = solution.Read("src/Shop.Persistence/Seeding/CategorySeeder.cs");
-        Assert.Contains("public int Order => 100;", categorySeeder);
-        Assert.Contains("SeedFiles.ReadJsonAsync<CategorySeed>(\"Seeding/Data/categories.json\"", categorySeeder);
-        Assert.Contains("!existing.Contains(i.Name)", categorySeeder);
-        Assert.Contains("new Category { Name = item.Name }", categorySeeder);
-        Assert.Contains("public sealed record CategorySeed(string Name);", solution.Read("src/Shop.Persistence/Seeding/CategorySeed.cs"));
-        Assert.Contains("[\n]", solution.Read("src/Shop.Persistence/Seeding/Data/categories.json").ReplaceLineEndings("\n"));
-        Assert.Contains(@"<None Update=""Seeding\Data\*.json""", solution.Read("src/Shop.Persistence/Shop.Persistence.csproj"));
+        string categoryData = solution.Read("src/Shop.Persistence/EntityConfigurations/FakeData/CategoryFakeData.cs");
+        Assert.Contains("internal static class CategoryFakeData", categoryData);
+        Assert.Contains("// canfxgen:fake-data count=5; seed=20260101; kinds=Name=Title | Slug=Slug(Name) | ParentId=Null", categoryData);
+        Assert.Contains("ParentId = (Guid?)null", categoryData);
+        Assert.DoesNotContain("Parent =", categoryData);
+        Assert.Equal(5, Regex.Matches(categoryData, @"new \{ Id = Guid\.Parse\(").Count);
+        Assert.Contains("builder.HasData(CategoryFakeData.Items);", solution.Read("src/Shop.Persistence/EntityConfigurations/CategoryConfiguration.cs"));
+        foreach (Match name in Regex.Matches(categoryData, @"Name = ""(?<v>[^""]*)"""))
+            Assert.True(name.Groups["v"].Value.Length <= 12);
 
-        // Product, Category'ye bağlı: sırası ondan sonra; örnek veride kategori var olanlardan seçilir.
-        SeederGenerator.Plan(layout, EntityReader.Read(layout, "Product")).Apply();
-        string product = solution.Read("src/Shop.Persistence/Seeding/ProductSeeder.cs");
-        Assert.Contains("public int Order => 110;", product);
-        Assert.Contains("Product.Create(item.Name, item.Price, item.CategoryId, Enum.Parse<ProductStatus>(item.Status))", product);
-        Assert.Contains("public sealed record ProductSeed(string Name, decimal Price, Guid CategoryId, string Status);", solution.Read("src/Shop.Persistence/Seeding/ProductSeed.cs"));
-        Assert.Contains(".IgnoreQueryFilters()", product); // soft delete: silinmiş kayıt tekrar eklenmesin
-
-        string sample = solution.Read("src/Shop.Persistence/Seeding/ProductSampleSeeder.cs");
-        Assert.Contains("public bool DevelopmentOnly => true;", sample);
-        Assert.Contains("public int Order => 111;", sample);
-        Assert.Contains("List<Guid> categoryIds = await db.Set<Category>().Select(x => x.Id).ToListAsync(cancellationToken);", sample);
-        Assert.Contains("Fit($\"{sample.ProductName()} {i + 1}\", Product.NameMaxLength), sample.Price(), sample.Pick(categoryIds), sample.Pick(Enum.GetValues<ProductStatus>())", sample);
-    }
-
-    [Fact]
-    public void Seed_dialog_records_and_sample_kinds_are_written_and_read_back()
-    {
-        using var solution = new TestSolution();
-        solution.Write("src/Shop.Domain/Entities/Color.cs", """
-            namespace Shop.Domain.Entities;
-
-            public enum ColorTone { Warm, Cold }
-
-            public class Color : Entity<int>
-            {
-                private Color() { }
-
-                public string Name { get; private set; } = "";
-                public string? Hex { get; private set; }
-                public ColorTone Tone { get; private set; }
-
-                public static Color Create(string name, string? hex, ColorTone tone) => new() { Name = name, Hex = hex, Tone = tone };
-            }
-            """);
-        SolutionLayout layout = SolutionLayout.Find(solution.Root);
-        EntityModel color = EntityReader.Read(layout, "Color");
-
-        SeedDescription empty = SeederGenerator.Describe(layout, color);
-        Assert.Equal("none", empty.RequiredStorage);
-        Assert.Equal(new[] { "Warm", "Cold" }, empty.Fields.Single(f => f.Name == "Tone").EnumValues);
-        Assert.Equal("NumberedName", empty.Fields.Single(f => f.Name == "Name").SampleKind);
-
-        // Tablodaki kayıtlar JSON'a; örnek veri seçilen türlerle.
-        Dictionary<string, string?>[] records =
-        [
-            new() { ["Name"] = "Kırmızı", ["Hex"] = "#ff0000", ["Tone"] = "Warm" },
-            new() { ["Name"] = "Mavi", ["Hex"] = "", ["Tone"] = "Cold" },
-        ];
-        SeederGenerator.Plan(layout, color, new SeederOptions
+        FakeDataGenerator.Plan(layout, product, new FakeDataOptions
         {
-            Records = records, SampleCount = 5, SampleKinds = new Dictionary<string, string> { ["Name"] = "City" },
+            Count = 3,
+            Kinds = new Dictionary<string, string> { ["Name"] = "ProductName", ["Price"] = "Price(50, 5000)", ["Note"] = "Null" },
         }).Apply();
+        string productData = solution.Read("src/Shop.Persistence/EntityConfigurations/FakeData/ProductFakeData.cs");
+        Assert.Contains("new { Id = 1000001, Name = ", productData);
+        Assert.Contains("Status = ProductStatus.", productData);
+        Assert.Contains("Note = (string?)null", productData);
+        Assert.Contains("CreatedAt = new DateTimeOffset(", productData);
+        Assert.Matches(@"Price = \d+(\.\d+)?m,", productData);
+        IEnumerable<string> categoryIds = Regex.Matches(categoryData, @"Id = (?<id>Guid\.Parse\(""[^""]+""\))").Select(m => m.Groups["id"].Value);
+        foreach (Match id in Regex.Matches(productData, @"CategoryId = (?<id>[^,]+),"))
+            Assert.Contains(id.Groups["id"].Value, categoryIds);
 
-        string json = solution.Read("src/Shop.Persistence/Seeding/Data/colors.json");
-        Assert.Contains("{ \"name\": \"Kırmızı\", \"hex\": \"#ff0000\", \"tone\": \"Warm\" }", json);
-        Assert.Contains("\"hex\": null", json);
-        Assert.DoesNotContain("TODO", json);
-        string sample = solution.Read("src/Shop.Persistence/Seeding/ColorSampleSeeder.cs");
-        Assert.Contains("private const int Count = 5;", sample);
-        Assert.Contains("Color.Create(sample.City(),", sample);
+        // İlişki navigation'dan da bulunur: ItemId + Product Item → Product'ın sahte kayıtları.
+        CrudGenerator.Plan(layout, EntityReader.Read(layout, "Listing")).Apply();
+        FakeDataGenerator.Plan(layout, EntityReader.Read(layout, "Listing"), new FakeDataOptions { Count = 4 }).Apply();
+        string listing = solution.Read("src/Shop.Persistence/EntityConfigurations/FakeData/ListingFakeData.cs");
+        Assert.Matches(@"ItemId = 100000[1-3] \}", listing);
+        Assert.Contains("ItemId=Related", listing);
 
-        SeedDescription described = SeederGenerator.Describe(layout, color);
-        Assert.Equal("json", described.RequiredStorage);
-        Assert.Equal(2, described.Records.Count);
-        Assert.Equal("Mavi", described.Records[1]["Name"]);
-        Assert.True(described.SampleExists);
-        Assert.Equal(5, described.SampleCount);
-        Assert.Equal("City", described.SampleKinds["Name"]);
+        // Yeniden üretmek (ayarlar dosyadan okunur) aynı içeriği verir.
+        FakeDataDescription described = FakeDataGenerator.Describe(layout, product);
+        Assert.True(described.Exists);
+        Assert.Equal(3, described.Count);
+        Assert.Equal("Price(50, 5000)", described.Fields.Single(f => f.Name == "Price").Kind);
+        Assert.Equal("Related", described.Fields.Single(f => f.Name == "CategoryId").Kind);
+        Assert.Equal(new[] { "Draft", "Active" }, described.Fields.Single(f => f.Name == "Status").EnumValues);
+        Assert.Equal(3, described.Preview.Count);
+        FakeDataGenerator.Plan(layout, product).Apply();
+        Assert.Equal(productData, solution.Read("src/Shop.Persistence/EntityConfigurations/FakeData/ProductFakeData.cs"));
 
-        // Kayıt değişince dosya güncellenir (önizlemede fark görünür).
-        SeederGenerator.Plan(layout, color, new SeederOptions { Sample = false, Records = [records[0]] }).Apply();
-        Assert.DoesNotContain("Mavi", solution.Read("src/Shop.Persistence/Seeding/Data/colors.json"));
+        // Bir alanın türünü değiştirmek diğer alanların değerini değiştirmez.
+        FakeDataGenerator.Plan(layout, product, new FakeDataOptions { Kinds = new Dictionary<string, string> { ["Note"] = "Sentence" } }).Apply();
+        string changed = solution.Read("src/Shop.Persistence/EntityConfigurations/FakeData/ProductFakeData.cs");
+        Assert.Equal(Regex.Matches(productData, @"Name = ""[^""]*""").Select(m => m.Value), Regex.Matches(changed, @"Name = ""[^""]*""").Select(m => m.Value));
+        Assert.DoesNotContain("Note = (string?)null", changed);
 
-        // Migration (HasData): sabit Id'ler, kayıtlar okunabilir.
-        SeederGenerator.Plan(layout, color, new SeederOptions { Sample = false, HasData = true, Records = records }).Apply();
-        string seedData = solution.Read("src/Shop.Persistence/EntityConfigurations/ColorSeedData.cs");
-        Assert.Contains("new { Id = 1, Name = \"Kırmızı\", Hex = \"#ff0000\", Tone = ColorTone.Warm },", seedData);
-        Assert.Contains("new { Id = 2, Name = \"Mavi\", Hex = (string?)null, Tone = ColorTone.Cold },", seedData);
-        SeedDescription migration = SeederGenerator.Describe(layout, color);
-        Assert.Equal("migration", migration.RequiredStorage);
-        Assert.Equal("2", migration.Records[1]["Id"]);
-        Assert.Null(migration.Records[1]["Hex"]);
-        Assert.Equal("Cold", migration.Records[1]["Tone"]);
+        Assert.Throws<GeneratorException>(() => FakeDataGenerator.Plan(layout, product, new FakeDataOptions { Kinds = new Dictionary<string, string> { ["Name"] = "NoSuchKind" } }));
+        Assert.Throws<GeneratorException>(() => FakeDataGenerator.Plan(layout, product, new FakeDataOptions { Kinds = new Dictionary<string, string> { ["Status"] = "Pick(Unknown)" } }).Apply());
 
-        Assert.Throws<GeneratorException>(() => SeederGenerator.Plan(layout, color, new SeederOptions
-        {
-            Sample = false, Records = [new Dictionary<string, string?> { ["Name"] = "X", ["Tone"] = "" }],
-        }));
+        // Kaldırma: dosya ve HasData satırı gider.
+        FakeDataGenerator.Remove(layout, product).Apply();
+        Assert.False(solution.Exists("src/Shop.Persistence/EntityConfigurations/FakeData/ProductFakeData.cs"));
+        Assert.DoesNotContain("ProductFakeData", solution.Read("src/Shop.Persistence/EntityConfigurations/ProductConfiguration.cs"));
     }
 
     [Fact]
-    public void Has_data_writes_seed_data_class_and_wires_it_into_configuration()
+    public void Fake_data_kinds_are_parsed_with_arguments()
     {
-        using var solution = new TestSolution();
-        solution.Write("src/Shop.Domain/Entities/Brand.cs", "namespace Shop.Domain.Entities; public class Brand : Entity<Guid> { public string Name { get; set; } = \"\"; }");
-        SolutionLayout layout = SolutionLayout.Find(solution.Root);
-        CrudGenerator.Plan(layout, EntityReader.Read(layout, "Brand")).Apply();
-
-        SeederGenerator.Plan(layout, EntityReader.Read(layout, "Brand"), new SeederOptions { Required = false, Sample = false, HasData = true }).Apply();
-
-        Assert.Contains("internal static class BrandSeedData", solution.Read("src/Shop.Persistence/EntityConfigurations/BrandSeedData.cs"));
-        Assert.Contains("builder.HasData(BrandSeedData.Items);", solution.Read("src/Shop.Persistence/EntityConfigurations/BrandConfiguration.cs"));
-        Assert.False(solution.Exists("src/Shop.Persistence/Seeding/BrandSeeder.cs"));
+        Dictionary<string, string> kinds = FakeDataGenerator.ParseKinds("Name=ProductName; Price=Price(50, 5000); Size=Pick(S; M, L)");
+        Assert.Equal("Price(50, 5000)", kinds["Price"]);
+        Assert.Equal("Pick(S; M, L)", kinds["Size"]);
+        Assert.Equal(3, kinds.Count);
     }
 
     [Fact]

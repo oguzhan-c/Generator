@@ -11,7 +11,6 @@ using CanFx.Persistence.MultiTenancy;
 #endif
 using CanFx.Persistence.RequestLogging;
 using CanFx.Persistence.Retention;
-using CanFx.Persistence.Seeding;
 #if (Reporting)
 using CanFx.Reporting;
 using CanFx.Reporting.EntityFrameworkCore;
@@ -71,10 +70,13 @@ public static class PersistenceServiceRegistration
             {
                 string tenantConnectionString = serviceProvider.GetRequiredService<ITenantConnectionStringResolver>().Resolve();
 #else
-            (_, options) =>
+            (serviceProvider, options) =>
             {
                 string tenantConnectionString = connectionString;
 #endif
+                // Kimlik başlangıç verisi (Seeding/IdentitySeed.cs): migration / EnsureCreated / 'dotnet ef database update' ile çalışır.
+                options.UseCanIdentitySeeding<AppUser, IdentityKey>(serviceProvider);
+
                 // Aggregate'ler arası ilişkiler navigation'sız olabilir; filtreli zorunlu ilişki uyarısı burada geçersiz.
                 options.ConfigureWarnings(w => w.Ignore(CoreEventId.PossibleIncorrectRequiredNavigationWithQueryFilterInteractionWarning));
 
@@ -116,10 +118,7 @@ public static class PersistenceServiceRegistration
         services.AddCanUserAuthorizationStore<BaseDbContext, AppUser, IdentityKey>(); // rol / yetkiler her istekte (önbellekli) veritabanından
         services.AddCanSecurityEventStore<BaseDbContext>();
 
-        var seed = new SeedOptions();
-        configuration.GetSection("Seed").Bind(seed, b => b.ErrorOnUnknownConfiguration = true);
-        services.AddSingleton(seed);
-        services.AddCanDataSeeders(typeof(PersistenceServiceRegistration).Assembly);
+        services.AddIdentitySeed(configuration);
 #if (Settings)
 
         // Ayar değerleri veritabanında (tanımlar Application'da: RuntimeSettings).
@@ -173,10 +172,10 @@ public static class PersistenceServiceRegistration
     }
 
     /// <summary>
-    /// Veritabanını <c>Database:StartupMode</c>'a göre hazırlar ve başlangıç verisini yükler:
-    /// <c>Migrate</c> (migration'ları uygular, yoksa şemayı oluşturur), <c>Recreate</c> (siler ve yeniden oluşturur;
-    /// yalnızca Development'ta ve yerel veritabanında), <c>None</c> (dokunmaz). Geliştirmede örnek veri de eklenir
-    /// (<c>IDataSeeder.DevelopmentOnly</c>).
+    /// Veritabanını <c>Database:StartupMode</c>'a göre hazırlar: <c>Migrate</c> (migration'ları uygular, yoksa şemayı
+    /// oluşturur), <c>Recreate</c> (siler ve yeniden oluşturur; yalnızca Development'ta ve yerel veritabanında), <c>None</c>
+    /// (dokunmaz). Kimlik başlangıç verisi EF Core'un seed kancasıyla Migrate / Recreate sırasında yazılır; <c>None</c>'da
+    /// migration'ı uygulayan adım (<c>dotnet ef database update</c>, bundle) yazar.
     /// </summary>
     public static async Task InitializeDatabaseAsync(
         this IServiceProvider services,
@@ -196,8 +195,5 @@ public static class PersistenceServiceRegistration
             await DatabaseStartup.PrepareAsync(db, mode, isDevelopment, logger, cancellationToken);
         }
 #endif
-
-        if (mode != DatabaseStartupMode.None)
-            await services.SeedDataAsync(includeDevelopmentData: isDevelopment, cancellationToken: cancellationToken);
     }
 }

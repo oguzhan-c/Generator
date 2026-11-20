@@ -13,6 +13,8 @@
   <ItemGroup>
     <!-- Entity dosyasını sözdizimi ağacıyla okumak için (yalnızca ayrıştırma; derleme yapılmaz). -->
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <!-- Sahte veri (generate fake-data): değerler üretim anında CanFx.FakeData ile hesaplanır, dosyaya sabit olarak yazılır. -->
+    <PackageReference Include="CanFx.FakeData" />
   </ItemGroup>
 
   <ItemGroup>

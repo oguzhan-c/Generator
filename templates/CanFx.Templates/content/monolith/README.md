@@ -8,7 +8,7 @@ src/
   CanAppTemplate.Application      Features/{Çoğul}/Commands|Queries|Constants|Profiles|Rules
                                   Services/Repositories (I{Entity}Repository), Services/AuthService ...
                                   ApplicationServiceRegistration.cs
-  CanAppTemplate.Persistence      Contexts/BaseDbContext, EntityConfigurations/, Repositories/, Seeding/
+  CanAppTemplate.Persistence      Contexts/BaseDbContext, EntityConfigurations/ (FakeData/), Repositories/, Seeding/
                                   PersistenceServiceRegistration.cs
   CanAppTemplate.Infrastructure   dış bağlantılar, her biri kendi klasöründe:
                                   Mailing/, Sms/, FileStorage/, Search/, Messaging/ (event bus), BackgroundJobs/ (Hangfire),
@@ -143,16 +143,29 @@ uygulamayı açılışta durdurur.
 
 ## Başlangıç verisi (seed)
 
+**Kimlik verisi** (her ortamda): yetkiler (`AppOperationClaims`), sistem rolleri (`Roles`), başlangıç yetkileri
+(`AppOperationClaims.RoleGrants`) ve yönetici hesabı (`Seed:AdminEmail`, `Seed:AdminPassword`). Ayarı
+`Persistence/Seeding/IdentitySeed.cs`'te. EF Core'un seed kancasıyla çalışır: açılıştaki migration (`Migrate` /
+`Recreate`), `dotnet ef database update` ve migration bundle'ı aynı kodu çalıştırır. Tekrar çalışması güvenlidir:
+eksikler eklenir, yönetim uçlarından geri alınan yetki geri gelmez, koddan çıkarılan yetki "kullanımdan kalktı" olur.
+
+**Sahte veri** (geliştirme): entity'ye özel, tekrarlanabilir Türkçe veri (`CanFx.FakeData`), EF Core `HasData` ile
+migration'a yazılır.
+
 ```bash
-canfxgen generate seeder Brand          # zorunlu veri (JSON) + geliştirme örnek verisi
-canfxgen generate seeder Currency --required-only --has-data
+canfxgen generate fake-data Category --count 10
+canfxgen generate fake-data Product --count 50 --kinds "Name=ProductName; Price=Price(50, 5000)"
+canfxgen generate fake-data Product --describe     # alanlar, tahmin edilen türler ve örnek kayıtlar (JSON)
 ```
 
-- `Persistence/Seeding/Data/brands.json`: her ortamda gereken kayıtlar (para birimleri, durumlar ...). `BrandSeeder`
-  her açılışta eksik olanları ekler (eşleşme `Code` / `Name` gibi doğal anahtarla), var olanlara dokunmaz.
-- `BrandSampleSeeder`: yalnızca Development'ta, ekranlar boş görünmesin diye `SampleData` ile örnek kayıtlar.
-- Sıra (`Order`): ilişkili entity'nin seeder'ından sonra (ör. Product, Category'den sonra); canfxgen önerir.
-- `--has-data`: EF Core `HasData`; kayıtlar migration'a yazılır, Id'ler sabit olmalı. Nadiren değişen sabit listeler için.
+- `Persistence/EntityConfigurations/FakeData/ProductFakeData.cs`: sabit değerli kayıtlar (aynı seed → aynı veri, migration
+  her seferinde değişmez). `ProductConfiguration`'a `builder.HasData(ProductFakeData.Items)` eklenir.
+- Tür alan adından tahmin edilir (Email → e-posta, Price → fiyat, Slug → `Slug(Name)` ...); `--kinds` ile değiştirilir.
+  Türlerin listesi: `canfxgen generate fake-data --kinds-list`.
+- İlişkiler: `CategoryId` gibi alanlar Category'nin sahte kayıtlarından seçilir; önce Category'yi üret.
+- Ardından migration ekle: `dotnet ef migrations add AddFakeData ...`.
+- **Dikkat**: `HasData` migration'la her ortama gider. Yayından önce `builder.HasData(...FakeData.Items)` satırını ve
+  dosyayı sil (`canfxgen generate fake-data Product --remove`), yeni migration ekle.
 
 ## Metinler ve diller
 

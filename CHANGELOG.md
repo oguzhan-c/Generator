@@ -9,7 +9,36 @@ Yayın: `## [Unreleased]` altındakileri `## [x.y.z] - YYYY-AA-GG` başlığına
 
 ## [Unreleased]
 
+Hedef sürüm: 0.8.0 (CanFx 0.6.0 ile; önce Core yayınlanmalı).
+
+### Eklendi
+
+- canfxgen: `generate fake-data <Entity>`: entity'ye özel, tekrarlanabilir Türkçe sahte veri (CanFx.FakeData). Değerler
+  üretim anında hesaplanır ve `Persistence/EntityConfigurations/FakeData/{Entity}FakeData.cs`'e sabit olarak yazılır;
+  `{Entity}Configuration`'a `builder.HasData(...)` eklenir. Aynı ayarlar aynı dosyayı verir (migration boşuna değişmez);
+  bir alanın türünü değiştirmek diğer alanları değiştirmez. Tür alan adından tahmin edilir, `--kinds` ile değiştirilir
+  (`--kinds-list`). `{X}Id` ilişkileri (ya da navigation'ın adı + Id: `VariantId` + `ProductVariant Variant`) X'in sahte kayıtlarından seçilir; kendine bağlı alan (`ParentId`) boş kalır. Uzunluk sabitleri (`NameMaxLength`) ve
+  benzersiz index'ler dikkate alınır. `--count`, `--seed`, `--start-id`, `--describe` (önizleme kayıtları), `--remove`.
+- Rider: **Fake Data...** (entity): kayıt sayısı, tohum, alan başına tür; seçilen ayarlarla örnek kayıt önizlemesi.
+
+### Düzeltildi
+
+- canfxgen: `--seed`, `--kinds` ve `--start-id` değer olarak okunmuyordu (Rider'ın Fake Data diyaloğundaki tohum ve
+  türler yok sayılıyordu).
+
+### Kaldırıldı
+
+- **Kırıcı**: `canfxgen generate seeder` ve Rider'daki **Seed Data...** (JSON seed dosyaları, `{Entity}Seeder`,
+  `{Entity}SampleSeeder`, `{Entity}SeedData`). Sahte veri için `generate fake-data`. Var olan projelerde üretilmiş
+  seeder'lar CanFx 0.6.0'da derlenmez (`CanFx.Persistence.Seeding` kaldırıldı); onları sil ya da veriyi `HasData`'ya taşı.
+
 ### Değişti
+
+- Şablon: kimlik başlangıç verisi (yetkiler, sistem rolleri, başlangıç yetkileri, yönetici) CanFx.Security.EntityFrameworkCore
+  ile: `Persistence/Seeding/IdentitySeed.cs` (`AddCanIdentitySeed`) ve DbContext ayarında `UseCanIdentitySeeding`.
+  EF Core'un seed kancasıyla açılıştaki migration, `dotnet ef database update` ve migration bundle'ı aynı kodu çalıştırır
+  (önceden yalnızca uygulama açılışında). Çok kiracılıda yalnızca host'ta çalışır. `IdentitySeeder.cs` kaldırıldı.
+- Şablon: CanFx paketleri 0.6.0.
 
 - Şablon / canfxgen: yeni proje ekranındaki seçenek adları ve açıklamaları, şablonun kendi açıklaması İngilizce
   (Infrastructure, Module, Security, Tenancy, Development; Identity key type). OpenTelemetry artık Infrastructure

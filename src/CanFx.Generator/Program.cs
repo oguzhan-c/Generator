@@ -125,7 +125,8 @@ int Generate(Arguments a)
     {
         "crud" => Crud(a, entityIndex: 2),
         "entity" => Entity(a),
-        "seeder" => Seeder(a),
+        "fake-data" => FakeData(a),
+        "seeder" => Fail("'generate seeder' kaldırıldı. Sahte veri: canfxgen generate fake-data <Entity>; kimlik verisi (rol, yetki, yönetici) Persistence/Seeding/IdentitySeed.cs'te.", a.Json),
         "command" => Request(a, isCommand: true),
         "query" => Request(a, isCommand: false),
         "dynamic-query" => DynamicQuery(a),
@@ -196,55 +197,55 @@ int Entity(Arguments a)
     return Report(a, layout, results, $"{Names.Pascal(name)} (entity)", ["Taban sınıfı dosyadaki yorumlardan seç, alanları ekle; sonra: canfxgen generate crud " + Names.Pascal(name)], new { Name = Names.Pascal(name) });
 }
 
-int Seeder(Arguments a)
+int FakeData(Arguments a)
 {
+    if (a.Flag("kinds-list"))
+    {
+        if (a.Json)
+            Console.WriteLine(JsonSerializer.Serialize(new { ok = true, kinds = CanFx.FakeData.FakeKinds.All }, json));
+        else
+            foreach (CanFx.FakeData.FakeKindInfo kind in CanFx.FakeData.FakeKinds.All)
+                Console.WriteLine($"  {kind.Usage,-30} {kind.Description} (ör. {kind.Example})");
+        return 0;
+    }
+
     if (!a.Json)
         Banner();
     (SolutionLayout layout, EntityModel entity) = SelectEntity(a, 2);
 
-    // IDE diyaloğu: mevcut durum (alanlar, kayıtlar, örnek veri).
+    if (a.Flag("remove"))
+    {
+        GenerationPlan removal = FakeDataGenerator.Remove(layout, entity);
+        string[] next = ["Migration ekle: canfxgen migration add Remove" + entity.Name + "FakeData"];
+        if (a.Flag("preview") || a.Flag("dry-run"))
+            return PrintPreview(a, layout, removal, $"{entity.Name}: sahte veri kaldırılıyor", next);
+        return Report(a, layout, removal.Apply(), $"{entity.Name}: sahte veri kaldırıldı", next, new { entity.Name });
+    }
+
+    var options = new FakeDataOptions
+    {
+        Count = a.Option("count") is { } c ? int.TryParse(c, out int count) && count > 0 ? count : throw new GeneratorException($"--count pozitif bir sayı olmalı: {c}") : null,
+        Seed = a.Option("seed") is { } sd ? ulong.TryParse(sd, out ulong seed) ? seed : throw new GeneratorException($"--seed pozitif bir tam sayı olmalı: {sd}") : null,
+        StartId = a.Option("start-id") is { } st ? long.TryParse(st, out long start) && start > 0 ? start : throw new GeneratorException($"--start-id pozitif bir sayı olmalı: {st}") : FakeDataGenerator.DefaultStartId,
+        Kinds = a.Option("kinds") is { } kinds ? FakeDataGenerator.ParseKinds(kinds) : null,
+        Plural = a.Option("plural"),
+    };
+
+    // IDE diyaloğu: alanlar, türler ve verilen ayarlarla önizleme kayıtları.
     if (a.Flag("describe"))
     {
-        SeedDescription description = SeederGenerator.Describe(layout, entity, a.Option("plural"));
-        Console.WriteLine(JsonSerializer.Serialize(new { ok = true, solution = layout.Root, seed = description }, json));
+        FakeDataDescription description = FakeDataGenerator.Describe(layout, entity, options);
+        Console.WriteLine(JsonSerializer.Serialize(new { ok = true, solution = layout.Root, fakeData = description }, json));
         return 0;
     }
 
-    int count = a.Option("count") is { } c ? int.TryParse(c, out int parsed) && parsed > 0 ? parsed : throw new GeneratorException($"--count pozitif bir sayı olmalı: {c}") : 20;
-    IReadOnlyList<IReadOnlyDictionary<string, string?>>? records = null;
-    if (a.Option("data") is { } dataFile)
-    {
-        if (!File.Exists(dataFile))
-            throw new GeneratorException($"--data dosyası bulunamadı: {dataFile}");
-        try
-        {
-            records = JsonSerializer.Deserialize<List<Dictionary<string, string?>>>(File.ReadAllText(dataFile))?
-                .Select(r => (IReadOnlyDictionary<string, string?>)r).ToList() ?? [];
-        }
-        catch (JsonException exception)
-        {
-            throw new GeneratorException($"--data dosyası okunamadı (alan → metin değer dizisi olmalı): {exception.Message}");
-        }
-    }
-
-    var options = new SeederOptions
-    {
-        Required = !a.Flag("sample-only"),
-        Sample = !a.Flag("required-only"),
-        HasData = a.Flag("has-data"),
-        SampleCount = count,
-        Plural = a.Option("plural"),
-        Records = records,
-        SampleKinds = a.Option("sample-kinds") is { } kinds ? SeederGenerator.ParseKinds(kinds) : null,
-    };
-
-    (int order, string reason) = SeederGenerator.SuggestedOrder(layout, entity);
-    GenerationPlan plan = SeederGenerator.Plan(layout, entity, options);
-    string title = $"{entity.Name}: seed (sıra {order})";
-    string[] warnings = [$"Sıra önerisi: {order}. {reason}"];
+    FakeDataDescription state = FakeDataGenerator.Describe(layout, entity, options, previewCount: 0);
+    GenerationPlan plan = FakeDataGenerator.Plan(layout, entity, options);
+    string title = $"{entity.Name}: {state.Count} sahte kayıt (tohum {state.Seed})";
+    string[] warnings = [.. state.Warnings, "Migration ekle: canfxgen migration add Add" + entity.Name + "FakeData. HasData her ortama gider; yayından önce --remove."];
     if (a.Flag("preview") || a.Flag("dry-run"))
-        return PrintPreview(a, layout, plan, title, [.. warnings]);
-    return Report(a, layout, plan.Apply(), title, warnings, new { entity.Name, Order = order });
+        return PrintPreview(a, layout, plan, title, warnings);
+    return Report(a, layout, plan.Apply(force: true), title, warnings, new { entity.Name, state.Count, state.Seed });
 }
 
 // ================================================================ enable / disable
@@ -832,8 +833,8 @@ static string GenerateHelp() => """
         canfxgen generate crud                         (entity ve mekanizmalar sorulur)
         canfxgen generate crud Brand -c -l -t -s -d
         canfxgen generate crud src/Shop.Domain/Entities/Brand.cs --plural Brands
-        canfxgen generate seeder Brand                 (zorunlu veri JSON'dan + geliştirme örnek verisi)
-        canfxgen generate seeder Currency --required-only --has-data
+        canfxgen generate fake-data Category --count 10
+        canfxgen generate fake-data Product --count 50 --kinds "Name=ProductName; Price=Price(50, 5000)"
         canfxgen generate command SyncBrand Brands -e Put
         canfxgen generate query GetBrandByName Brands -c -s
         canfxgen generate dynamic-query Brand
@@ -844,14 +845,14 @@ static string GenerateHelp() => """
         crud [Entity]                     Create/Update/Delete komutları, GetById/GetList(+ByDynamic) sorguları, yanıtlar,
                                           Messages/OperationClaims, MappingProfiles, BusinessRules, repository, servis
                                           (IXService/XManager), EF yapılandırması, controller; DbSet, kayıtlar, yetkiler, çeviri
-        seeder [Entity]                   Persistence/Seeding: {Entity}Seeder (her ortamda; Seeding/Data/{çoğul}.json'dan,
-                                          eksikler eklenir), {Entity}SampleSeeder (yalnızca geliştirmede, SampleData);
-                                          sıra ilişkili entity'lerin seeder'larına göre önerilir
-                                          --required-only | --sample-only, --count <N> (örnek sayısı, 20),
-                                          --has-data (zorunlu veri JSON yerine EF Core HasData ile migration'a),
-                                          --data <kayıtlar.json> (alan → değer dizisi; dosya bu kayıtlarla yazılır),
-                                          --sample-kinds "Name=City; Price=Price" (örnek değer türü), --describe
-                                          (mevcut durum, JSON), --preview
+        fake-data [Entity]                Sahte veri (CanFx.FakeData): Persistence/EntityConfigurations/FakeData/{Entity}FakeData.cs,
+                                          {Entity}Configuration'a builder.HasData(...) (migration'a yazılır, her ortama gider).
+                                          Aynı ayarlar → aynı veri. Tür alan adından tahmin edilir; ilişkiler ({X}Id)
+                                          X'in sahte kayıtlarından seçilir (önce X'i üret).
+                                          --count <N> (20), --seed <N>, --start-id <N> (int/long anahtar, 1000001),
+                                          --kinds "Name=ProductName; Price=Price(50, 5000); Status=Pick(Draft, Active)",
+                                          --kinds-list (türler), --describe (alanlar + örnek kayıtlar, JSON),
+                                          --remove (dosyayı ve HasData satırını siler), --preview
         command [Ad] [Özellik]            Özelliğe komut (+ yanıt, validator, yetki, controller ucu)
         query [Ad] [Özellik]              Özelliğe sorgu (+ yanıt, validator, yetki, controller ucu)
         dynamic-query [Entity]            CRUD'a sonradan dinamik filtre/sıralama sorgusu
