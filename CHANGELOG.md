@@ -51,6 +51,7 @@ Hedef sürüm: 0.8.0 (CanFx 0.6.0 ile; önce Core yayınlanmalı).
 - Rider rapor tasarımcısı: CanFx 0.6.0'ın yeni belge özellikleri: özellik ifadeleri (Properties → Expressions: Color, Background, Bold ... satıra göre), bantta tek/çift satır biçimi ve ifadeli arka plan, detayda çok sütun (sayı, genişlik, boşluk, yön), grupta toplamına göre sıralama, ilk N grup ve parametreli yön, metinde NullValueText, açı, üç nokta, art arda aynı değerler; grafikte etiket deseni. Yeni **Picture Box** öğesi (dosyadan yükle, ifadeyle kaynak, yerleşim; yüzeyde görüntü çizilir). Parametre eklerken tarih / sayı aralığı. İfade editöründe yürüyen toplamlar, PercentOfTotal ve biçim yazımları.
 - Rider rapor tasarımcısı: Group and Sort panelinde grupları toplamlarına göre sıralama (`Sum([amount]) desc`) ve ilk N grup sütunları.
 - Rider rapor tasarımcısı: Field List'te arama (alan, hesaplanmış alan ve parametre adında / başlığında); aralık parametrelerinde `?ad_Start` / `?ad_End` gösterilir.
+- Rider rapor tasarımcısı: **Format String Editor**: Format özelliklerinde "…" düğmesi; kategori (Number, Currency, Percent, Date, Time, Custom), hazır biçimler ve Türkçe örnek değer.
 
 ### Düzeltildi
 

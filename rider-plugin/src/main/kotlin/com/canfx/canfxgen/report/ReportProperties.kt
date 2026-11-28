@@ -35,6 +35,8 @@ internal class PropertySpec(
     val write: ((String) -> Unit)? = null,
     val category: String = "Misc",
     val expression: ExpressionMode = ExpressionMode.None,
+    /** Biçim dizesi: "…" düğmesi Format String düzenleyicisini açar. */
+    val formatEditor: Boolean = false,
 )
 
 /**
@@ -133,6 +135,7 @@ internal class PropertyTable(
     override fun getCellEditor(row: Int, column: Int): TableCellEditor {
         val spec = rows.getOrNull(row) as? PropertySpec ?: return super.getCellEditor(row, column)
         if (spec.expression != ExpressionMode.None) return ExpressionCellEditor(spec)
+        if (spec.formatEditor) return FormatCellEditor()
         return when (spec.kind) {
             PropertyKind.Bool -> DefaultCellEditor(JBCheckBox())
             PropertyKind.Choice, PropertyKind.OptionalChoice -> DefaultCellEditor(ComboBox((if (spec.kind == PropertyKind.OptionalChoice) listOf("") else emptyList<String>()).plus(spec.options).toTypedArray()))
@@ -160,6 +163,32 @@ internal class PropertyTable(
                 addActionListener {
                     openExpression(spec, field.text)?.let {
                         field.text = it
+                        stopCellEditing()
+                    }
+                }
+            }, java.awt.BorderLayout.EAST)
+        }
+
+        override fun getCellEditorValue(): Any = field.text
+
+        override fun getTableCellEditorComponent(table: JTable, value: Any?, isSelected: Boolean, row: Int, column: Int): Component {
+            field.text = value?.toString() ?: ""
+            return panel
+        }
+    }
+
+    /** Biçim alanı: metin kutusu + "…" düğmesi (Format String Editor). */
+    private inner class FormatCellEditor : javax.swing.AbstractCellEditor(), TableCellEditor {
+        private val field = JBTextField()
+        private val panel = javax.swing.JPanel(java.awt.BorderLayout()).apply {
+            add(field, java.awt.BorderLayout.CENTER)
+            add(javax.swing.JButton("…").apply {
+                margin = com.intellij.util.ui.JBUI.insets(0, 4)
+                toolTipText = "Format String Editor"
+                addActionListener {
+                    val dialog = ReportFormatDialog(field.text.trim())
+                    if (dialog.showAndGet()) {
+                        field.text = dialog.result
                         stopCellEditing()
                     }
                 }
@@ -232,8 +261,8 @@ internal object ReportPropertySpecs {
 
     private fun spec(
         category: String, label: String, target: MutableMap<String, Any?>, key: String, kind: PropertyKind, default: Any? = null,
-        options: List<String> = emptyList(), expression: ExpressionMode = ExpressionMode.None,
-    ) = PropertySpec(label, target, key, kind, default, options, category = category, expression = expression)
+        options: List<String> = emptyList(), expression: ExpressionMode = ExpressionMode.None, format: Boolean = false,
+    ) = PropertySpec(label, target, key, kind, default, options, category = category, expression = expression, formatEditor = format)
 
     /** Raporun kendisi (seçim yok): ad, başlık, kaynak, kültür, sayfa. */
     fun report(model: ReportModel, sources: List<String>): List<PropertySpec> {
@@ -355,7 +384,7 @@ internal object ReportPropertySpecs {
             "chart" -> {
                 add(spec("Data", "Kind", item, "kind", PropertyKind.Choice, "Column", listOf("Column", "Bar", "Line", "Area", "Pie", "Doughnut")))
                 add(spec("Data", "Category (expression)", item, "category", PropertyKind.Text, "", expression = ExpressionMode.Expression))
-                add(spec("Data", "Category format", item, "categoryFormat", PropertyKind.OptionalText))
+                add(spec("Data", "Category format", item, "categoryFormat", PropertyKind.OptionalText, format = true))
                 add(PropertySpec("Series", item, "series", PropertyKind.Text, category = "Data",
                     read = {
                         item["series"].mutableArr().orEmpty().mapNotNull { it.mutableObj() }
@@ -370,7 +399,7 @@ internal object ReportPropertySpecs {
                     }))
                 add(spec("Data", "Max categories", item, "maxCategories", PropertyKind.Number, 30.0))
                 add(spec("Appearance", "Title", item, "title", PropertyKind.OptionalText))
-                add(spec("Appearance", "Value format", item, "format", PropertyKind.OptionalText))
+                add(spec("Appearance", "Value format", item, "format", PropertyKind.OptionalText, format = true))
                 add(spec("Appearance", "Label pattern ({A} {S} {V} {VP})", item, "labelPattern", PropertyKind.OptionalText))
                 add(spec("Appearance", "Font size", item, "fontSize", PropertyKind.Number, 7.0))
                 add(spec("Behavior", "Show legend", item, "showLegend", PropertyKind.Bool, true))
@@ -388,7 +417,7 @@ internal object ReportPropertySpecs {
             }
             else -> {
                 add(spec("Data", "Text", item, "text", PropertyKind.Text, "", expression = ExpressionMode.Template))
-                add(spec("Data", "Format", item, "format", PropertyKind.OptionalText))
+                add(spec("Data", "Format", item, "format", PropertyKind.OptionalText, format = true))
                 add(spec("Appearance", "Font family", item, "fontFamily", PropertyKind.OptionalText))
                 add(spec("Appearance", "Font size", item, "fontSize", PropertyKind.OptionalNumber))
                 add(spec("Appearance", "Bold", item, "bold", PropertyKind.Bool, false))
