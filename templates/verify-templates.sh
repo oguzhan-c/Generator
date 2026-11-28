@@ -76,7 +76,7 @@ variant() {
     local version=(--version "$ef")
     local package chooser=("$HOME/.dotnet/tools/canfxgen" database "$database")
     case "$database" in
-      postgres) package=Npgsql.EntityFrameworkCore.PostgreSQL; version=() ;;   # kendi sürüm numarası; güncel 10.x
+      postgres) package=Npgsql.EntityFrameworkCore.PostgreSQL; version=(--version "${ef%%.*}.0.0") ;;   # ana sürüm EF Core'unkiyle aynı (11 yalnızca .NET 11)
       sqlserver) package=Microsoft.EntityFrameworkCore.SqlServer ;;   # + Pkcs (aşağıda; README'deki adım)
       sqlite) package=Microsoft.EntityFrameworkCore.Sqlite; chooser=(python3 "$ROOT/templates/choose-database.py" "$OUT/$name" sqlite) ;;
     esac

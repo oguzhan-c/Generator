@@ -81,11 +81,15 @@ public static partial class DatabaseSelector
         // Yapılması gerekenler sağlayıcı satırının üstüne TODO olarak da yazılır (her çalıştırmada yeniden hesaplanır).
         var todos = new List<string>();
         // Sürüm vermeden en yenisi gelir: EF Core'un yeni ana sürümü (11) .NET 10 projesine kurulamaz (NU1202). Microsoft
-        // paketleri EF Core sürümüyle (dotnet-ef aracı) aynı; Npgsql'in kendi numarası var, en yeni 10.x gelir.
+        // paketleri EF Core sürümüyle (dotnet-ef aracı) aynı; Npgsql'in kendi numarası var ama ana sürümü EF Core'unkiyle
+        // aynı (Npgsql 11 yalnızca .NET 11): ana sürümün ilk sürümü verilir, sonra güncel 10.x'e yükseltilebilir.
         string? ef = EfVersion(layout);
-        string Versioned(string package) => ef is not null && (package.StartsWith("Microsoft.", StringComparison.Ordinal) || package == SqlServerPkcs)
-            ? $"dotnet add {project} package {package} --version {ef}"
-            : $"dotnet add {project} package {package}";
+        string Versioned(string package) => ef switch
+        {
+            null => $"dotnet add {project} package {package}",
+            _ when package.StartsWith("Microsoft.", StringComparison.Ordinal) || package == SqlServerPkcs => $"dotnet add {project} package {package} --version {ef}",
+            _ => $"dotnet add {project} package {package} --version {ef.Split('.')[0]}.0.0",
+        };
         if (!References(references, chosen.Package))
         {
             warnings.Add($"{name} paketini ekle: {Versioned(chosen.Package)}");

@@ -80,7 +80,7 @@
     <!--
       Veritabanı sağlayıcısının paketi burada yok: sen eklersin. Sürüm EF Core'un ana sürümüyle (dotnet-ef: 10) aynı
       olmalı; sürüm vermezsen EF Core 11 gelir ve .NET 10'a kurulamaz (NU1202). Çözüm klasöründe:
-        PostgreSQL : dotnet add src/CanAppTemplate.Persistence package Npgsql.EntityFrameworkCore.PostgreSQL
+        PostgreSQL : dotnet add src/CanAppTemplate.Persistence package Npgsql.EntityFrameworkCore.PostgreSQL (sürüm: 10.0.0 ya da güncel 10.x)
         SQL Server : dotnet add src/CanAppTemplate.Persistence package Microsoft.EntityFrameworkCore.SqlServer (sürüm: 10.0.13)
                      dotnet add src/CanAppTemplate.Persistence package System.Security.Cryptography.Pkcs (sürüm: 10.0.13)
       (SQL Server paketi güvenlik açığı olan eski bir Pkcs getiriyor; güncelini eklemezsen NU1903 derlemeyi durdurur.)
