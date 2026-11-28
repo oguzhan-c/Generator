@@ -63,6 +63,13 @@ internal class ToolIcon(private val kind: String) : Icon {
             "subreport" -> { g2.color = ink; g2.drawRect(1, 1, 10, 12); g2.color = accent; g2.drawRect(5, 5, 10, 10) }
             "image" -> { g2.color = ink; g2.drawRect(1, 2, 14, 12); g2.color = accent; g2.fillOval(4, 5, 3, 3); g2.drawLine(2, 13, 7, 8); g2.drawLine(7, 8, 10, 11); g2.drawLine(10, 11, 14, 6) }
             "chart" -> { g2.color = accent; g2.fillRect(2, 9, 3, 5); g2.fillRect(7, 4, 3, 10); g2.fillRect(12, 7, 3, 7); g2.color = ink; g2.drawLine(1, 14, 15, 14) }
+            "checkbox" -> { g2.color = ink; g2.drawRect(2, 3, 10, 10); g2.color = accent; g2.drawLine(4, 8, 7, 11); g2.drawLine(7, 11, 11, 5) }
+            "pageinfo" -> { g2.color = ink; g2.drawRect(3, 1, 10, 14); g2.font = Font(Font.SANS_SERIF, Font.BOLD, 8); g2.drawString("#", 6, 12) }
+            "pagebreak" -> { g2.color = JBColor(Color(0xD14343), Color(0xE06C6C)); g2.drawLine(1, 8, 4, 8); g2.drawLine(6, 8, 10, 8); g2.drawLine(12, 8, 15, 8); g2.color = ink; g2.drawRect(4, 1, 8, 5); g2.drawRect(4, 10, 8, 5) }
+            "barcode" -> { g2.color = ink; listOf(2, 4, 5, 8, 10, 11, 13).forEach { g2.drawLine(it, 3, it, 13) } }
+            "panel" -> { g2.color = ink; g2.drawRect(1, 2, 14, 12); g2.color = accent; g2.drawRect(3, 4, 5, 3); g2.drawRect(3, 9, 9, 3) }
+            "sparkline" -> { g2.color = accent; g2.drawLine(1, 11, 4, 7); g2.drawLine(4, 7, 7, 10); g2.drawLine(7, 10, 10, 4); g2.drawLine(10, 4, 15, 6) }
+            "gauge" -> { g2.color = ink; g2.drawArc(2, 4, 12, 12, 0, 180); g2.color = accent; g2.drawLine(8, 10, 12, 5) }
             "style" -> { g2.color = JBColor(Color(0xEC4899), Color(0xF472B6)); g2.fillOval(3, 3, 10, 10) }
             "field" -> { g2.color = JBColor(Color(0xE5B23A), Color(0xE5B23A)); g2.fillRect(3, 3, 10, 10) }
             "number" -> { g2.color = accent; g2.font = Font(Font.SANS_SERIF, Font.BOLD, 10); g2.drawString("#", 4, 12) }
@@ -77,6 +84,56 @@ internal class ToolIcon(private val kind: String) : Icon {
             else -> { g2.color = ink; g2.drawRect(3, 3, 10, 10) }
         }
         g2.dispose()
+    }
+}
+
+/**
+ * Araç kutusu (DevExpress'teki gibi): arama kutusu ve gruplar (başlık satırı); çift tık ya da yüzeye sürükleme öğe ekler.
+ */
+internal class ToolboxPanel(private val onAdd: (String) -> Unit) : JPanel(BorderLayout()) {
+    private val search = com.intellij.ui.SearchTextField(false)
+    private val entries = javax.swing.DefaultListModel<Any>()
+    private val list = com.intellij.ui.components.JBList(entries)
+
+    init {
+        search.addDocumentListener(object : com.intellij.ui.DocumentAdapter() {
+            override fun textChanged(e: javax.swing.event.DocumentEvent) = fill()
+        })
+        list.cellRenderer = object : com.intellij.ui.ColoredListCellRenderer<Any>() {
+            override fun customizeCellRenderer(list: javax.swing.JList<out Any>, value: Any?, index: Int, selected: Boolean, hasFocus: Boolean) {
+                when (value) {
+                    is String -> append(value, SimpleTextAttributes.GRAYED_BOLD_ATTRIBUTES)
+                    is Pair<*, *> -> {
+                        icon = ToolIcon(value.first as String)
+                        append(value.second as String)
+                    }
+                }
+            }
+        }
+        list.dragEnabled = true
+        list.transferHandler = ExportHandler { tool()?.let { "tool:$it" } }
+        list.addMouseListener(object : MouseAdapter() {
+            override fun mouseClicked(e: MouseEvent) {
+                if (e.clickCount == 2) tool()?.let(onAdd)
+            }
+        })
+        add(search, BorderLayout.NORTH)
+        add(JBScrollPane(list), BorderLayout.CENTER)
+        fill()
+    }
+
+    /** Seçili aracın türü (grup başlığı seçiliyse boş). */
+    private fun tool(): String? = (list.selectedValue as? Pair<*, *>)?.first as? String
+
+    private fun fill() {
+        val needle = search.text.trim()
+        entries.clear()
+        for ((group, tools) in ReportCanvas.TOOL_GROUPS) {
+            val matching = tools.filter { needle.isEmpty() || it.second.contains(needle, ignoreCase = true) || it.first.contains(needle, ignoreCase = true) }
+            if (matching.isEmpty()) continue
+            entries.addElement(group)
+            matching.forEach { entries.addElement(it) }
+        }
     }
 }
 

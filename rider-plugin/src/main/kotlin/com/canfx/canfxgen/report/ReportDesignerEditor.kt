@@ -182,7 +182,7 @@ internal class ReportDesignerPanel(
 
         val toolbox = JPanel(BorderLayout()).apply {
             add(title("Toolbox"), BorderLayout.NORTH)
-            add(JBScrollPane(toolList()), BorderLayout.CENTER)
+            add(ToolboxPanel { canvas.addItem(it) }, BorderLayout.CENTER)
         }
         val surface = JBScrollPane(canvas).apply {
             verticalScrollBar.unitIncrement = JBUI.scale(16)
@@ -576,23 +576,6 @@ internal class ReportDesignerPanel(
         canvas.select(slot, item)
     }
 
-    private fun toolList(): JBList<Pair<String, String>> = JBList(ReportCanvas.TOOLS).apply {
-        cellRenderer = object : ColoredListCellRenderer<Pair<String, String>>() {
-            override fun customizeCellRenderer(list: JList<out Pair<String, String>>, value: Pair<String, String>?, index: Int, selected: Boolean, hasFocus: Boolean) {
-                value ?: return
-                icon = ToolIcon(value.first)
-                append(value.second)
-            }
-        }
-        dragEnabled = true
-        transferHandler = ExportHandler { selectedValue?.let { "tool:${it.first}" } }
-        addMouseListener(object : MouseAdapter() {
-            override fun mouseClicked(e: MouseEvent) {
-                if (e.clickCount == 2) selectedValue?.let { canvas.addItem(it.first) }
-            }
-        })
-    }
-
     /** canfxgen report schema: [ReportSource] ile işaretli tipler (kod derlenmeden). */
     private fun loadSources() {
         ApplicationManager.getApplication().executeOnPooledThread {
@@ -659,7 +642,7 @@ internal class ReportDesignerPanel(
 
     private fun runPreview(pdf: Boolean) = runPreview(if (pdf) "pdf" else "html")
 
-    /** Önizleme: html IDE içinde (JCEF), diğer biçimler (pdf, xlsx, csv) sistemin uygulamasıyla açılır. */
+    /** Önizleme: html IDE içinde (JCEF), diğer biçimler (pdf, xlsx, csv, docx) sistemin uygulamasıyla açılır. */
     private fun runPreview(format: String) {
         save()
         val pdf = format != "html"
@@ -726,6 +709,7 @@ internal class ReportDesignerPanel(
             add(action("Preview", "Renders the report with fake data (canfxgen report preview)", AllIcons.Actions.Preview) { runPreview(pdf = false) })
             add(action("Preview PDF", "Renders the report with fake data as PDF", AllIcons.Actions.Download) { runPreview(pdf = true) })
             add(action("Preview Excel", "Renders the report with fake data as an Excel file", AllIcons.FileTypes.Text) { runPreview("xlsx") })
+            add(action("Preview Word", "Renders the report with fake data as a Word (DOCX) file", AllIcons.FileTypes.Text) { runPreview("docx") })
             add(action("Validate", "Checks the report with the runtime engine (canfxgen report validate)", AllIcons.Actions.Checked) { scheduleValidate() })
             add(Separator.create())
             add(bands)

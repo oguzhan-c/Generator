@@ -342,8 +342,8 @@ int ReportCommand(Arguments a)
         {
             string file = ReportFile(a);
             string format = a.Option("format") ?? "html";
-            if (format is not ("html" or "pdf" or "xlsx" or "csv"))
-                throw new GeneratorException($"--format html, pdf, xlsx ya da csv olmalı: {format}");
+            if (format is not ("html" or "pdf" or "xlsx" or "csv" or "docx"))
+                throw new GeneratorException($"--format html, pdf, xlsx, csv ya da docx olmalı: {format}");
             var options = new ReportPreviewOptions
             {
                 Count = a.Option("count") is { } c ? int.TryParse(c, out int count) && count >= 0 ? count : throw new GeneratorException($"--count sıfır ya da pozitif olmalı: {c}") : 50,
@@ -1006,7 +1006,7 @@ static string ReportHelp() => """
                                   Persistence/Reports); projeye EmbeddedResource satırı eklenir. --preview, --force
         validate <dosya>          Bütün hatalar (çalışma zamanıyla aynı denetim; alt raporlar dahil)
         preview <dosya>           Sahte veriyle önizleme (alan adından tür tahmini, CanFx.FakeData): --count <N> (50),
-                                  --seed <N>, --format html|pdf|xlsx|csv, --culture <kültür>, --output <dosya>,
+                                  --seed <N>, --format html|pdf|xlsx|csv|docx, --culture <kültür>, --output <dosya>,
                                   --params "baslangic=2025-01-01; ulke=TR", --fonts <klasör> (varsayılan: ilk
                                   Fonts klasörü; .ttf dosyaları PDF'e gömülür)
 

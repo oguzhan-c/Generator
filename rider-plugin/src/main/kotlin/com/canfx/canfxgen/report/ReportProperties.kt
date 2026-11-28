@@ -204,7 +204,7 @@ internal class PropertyTable(
     }
 
     private companion object {
-        val CATEGORIES = listOf("Data", "Appearance", "Layout", "Behavior", "Expressions", "Page", "Detail Report", "Group", "Columns", "Misc")
+        val CATEGORIES = listOf("Data", "Appearance", "Axes", "Layout", "Behavior", "Expressions", "Page", "Detail Report", "Group", "Columns", "Misc")
     }
 }
 
@@ -396,7 +396,21 @@ internal object ReportPropertySpecs {
                 add(spec("Appearance", "Font size", item, "fontSize", PropertyKind.Number, 8.0))
             }
             "chart" -> {
-                add(spec("Data", "Kind", item, "kind", PropertyKind.Choice, "Column", listOf("Column", "Bar", "Line", "Area", "Pie", "Doughnut")))
+                add(spec("Data", "Kind", item, "kind", PropertyKind.Choice, "Column", listOf(
+                    "Column", "Bar", "Line", "Area", "Pie", "Doughnut", "StackedColumn", "FullStackedColumn", "StackedBar", "FullStackedBar", "StackedArea", "Spline", "Point")))
+                add(spec("Data", "Series field (expression)", item, "seriesField", PropertyKind.OptionalText, expression = ExpressionMode.Expression))
+                add(spec("Data", "Sort by", item, "sortBy", PropertyKind.Choice, "None", listOf("None", "Argument", "Value")))
+                add(spec("Data", "Sort descending", item, "sortDescending", PropertyKind.Bool, false))
+                add(spec("Data", "Show others", item, "showOthers", PropertyKind.Bool, false))
+                add(spec("Data", "Others label", item, "othersLabel", PropertyKind.OptionalText))
+                add(spec("Axes", "Value minimum", item, "valueMin", PropertyKind.OptionalNumber))
+                add(spec("Axes", "Value maximum", item, "valueMax", PropertyKind.OptionalNumber))
+                add(spec("Axes", "Value axis title", item, "valueAxisTitle", PropertyKind.OptionalText))
+                add(spec("Axes", "Category axis title", item, "categoryAxisTitle", PropertyKind.OptionalText))
+                add(spec("Axes", "Grid lines", item, "showGridLines", PropertyKind.Bool, true))
+                add(spec("Appearance", "Legend position", item, "legendPosition", PropertyKind.Choice, "Bottom", listOf("Bottom", "Top", "Right")))
+                add(spec("Appearance", "Palette", item, "palette", PropertyKind.Choice, "Default", listOf("Default", "Office", "Pastel", "Bright", "Grayscale")))
+                add(spec("Appearance", "Empty text", item, "emptyText", PropertyKind.OptionalText))
                 add(spec("Data", "Category (expression)", item, "category", PropertyKind.Text, "", expression = ExpressionMode.Expression))
                 add(spec("Data", "Category format", item, "categoryFormat", PropertyKind.OptionalText, format = true))
                 add(PropertySpec("Series", item, "series", PropertyKind.Text, category = "Data",
@@ -418,6 +432,88 @@ internal object ReportPropertySpecs {
                 add(spec("Appearance", "Font size", item, "fontSize", PropertyKind.Number, 7.0))
                 add(spec("Behavior", "Show legend", item, "showLegend", PropertyKind.Bool, true))
                 add(spec("Behavior", "Show values", item, "showValues", PropertyKind.Bool, false))
+            }
+            "checkbox" -> {
+                add(spec("Data", "Checked (expression)", item, "checked", PropertyKind.Text, "false", expression = ExpressionMode.Expression))
+                add(spec("Data", "Text", item, "text", PropertyKind.OptionalText, expression = ExpressionMode.Template))
+                add(spec("Appearance", "Glyph align", item, "glyphAlign", PropertyKind.Choice, "Left", listOf("Left", "Right")))
+                add(spec("Appearance", "Glyph size (mm)", item, "glyphSize", PropertyKind.Number, 3.5))
+                add(spec("Appearance", "Font size", item, "fontSize", PropertyKind.OptionalNumber))
+                add(spec("Appearance", "Color", item, "color", PropertyKind.OptionalText))
+                add(spec("Appearance", "Style", item, "style", PropertyKind.OptionalChoice, options = styles))
+            }
+            "pageinfo" -> {
+                add(spec("Data", "Kind", item, "kind", PropertyKind.Choice, "NumberOfTotal", listOf("PageNumber", "NumberOfTotal", "TotalPages", "DateTime", "RowNumber")))
+                add(spec("Data", "Format ({0} page, {1} total)", item, "format", PropertyKind.OptionalText))
+                add(PropertySpec("Start page number", item, "startPageNumber", PropertyKind.Number, 1.0, category = "Data",
+                    read = { ((item["startPageNumber"] as? Number)?.toInt() ?: 1).toString() },
+                    write = { text -> text.toIntOrNull()?.let { if (it == 1) item.remove("startPageNumber") else item["startPageNumber"] = it } }))
+                add(PropertySpec("Running group (level, 1 = outer)", item, "runningGroup", PropertyKind.OptionalNumber, category = "Data",
+                    read = { (item["runningGroup"] as? Number)?.toInt()?.toString() ?: "" },
+                    write = { text -> val n = text.toIntOrNull(); if (n == null) item.remove("runningGroup") else item["runningGroup"] = n }))
+                add(spec("Appearance", "Font size", item, "fontSize", PropertyKind.OptionalNumber))
+                add(spec("Appearance", "Bold", item, "bold", PropertyKind.Bool, false))
+                add(spec("Appearance", "Text align", item, "align", PropertyKind.OptionalChoice, options = aligns))
+                add(spec("Appearance", "Color", item, "color", PropertyKind.OptionalText))
+                add(spec("Appearance", "Style", item, "style", PropertyKind.OptionalChoice, options = styles))
+            }
+            "pagebreak" -> {}
+            "barcode" -> {
+                add(spec("Data", "Symbology", item, "symbology", PropertyKind.Choice, "Code128", listOf("Code128", "Code39", "Ean13", "QRCode")))
+                add(spec("Data", "Text", item, "text", PropertyKind.Text, "", expression = ExpressionMode.Template))
+                add(spec("Data", "QR error correction", item, "errorCorrection", PropertyKind.Choice, "M", listOf("L", "M", "Q", "H")))
+                add(spec("Appearance", "Show text", item, "showText", PropertyKind.Bool, true))
+                add(spec("Appearance", "Module (mm, empty: fit)", item, "module", PropertyKind.OptionalNumber))
+                add(spec("Appearance", "Align", item, "align", PropertyKind.Choice, "Center", aligns))
+                add(spec("Appearance", "Color", item, "color", PropertyKind.OptionalText))
+                add(spec("Appearance", "Background", item, "background", PropertyKind.OptionalText))
+                add(spec("Appearance", "Font size", item, "fontSize", PropertyKind.OptionalNumber))
+            }
+            "panel" -> {
+                add(spec("Appearance", "Background", item, "background", PropertyKind.OptionalText))
+                add(spec("Appearance", "Border color", item, "borderColor", PropertyKind.OptionalText))
+                add(spec("Appearance", "Border width (pt)", item, "borderWidth", PropertyKind.Number, 0.0))
+                add(spec("Behavior", "Can grow", item, "canGrow", PropertyKind.Bool, true))
+                add(binding(item, "Background"))
+            }
+            "sparkline" -> {
+                add(spec("Data", "Value (expression)", item, "value", PropertyKind.Text, "", expression = ExpressionMode.Expression))
+                add(spec("Appearance", "View", item, "view", PropertyKind.Choice, "Line", listOf("Line", "Area", "Bar", "WinLoss")))
+                add(spec("Appearance", "Color", item, "color", PropertyKind.OptionalText))
+                add(spec("Appearance", "Negative color", item, "negativeColor", PropertyKind.OptionalText))
+                add(spec("Appearance", "Line width (pt)", item, "lineWidth", PropertyKind.Number, 1.0))
+                add(spec("Behavior", "Highlight max", item, "highlightMax", PropertyKind.Bool, false))
+                add(spec("Behavior", "Highlight min", item, "highlightMin", PropertyKind.Bool, false))
+                add(spec("Behavior", "Highlight start", item, "highlightStart", PropertyKind.Bool, false))
+                add(spec("Behavior", "Highlight end", item, "highlightEnd", PropertyKind.Bool, true))
+                add(spec("Behavior", "Highlight negative", item, "highlightNegative", PropertyKind.Bool, true))
+            }
+            "gauge" -> {
+                add(spec("Data", "Value (expression)", item, "value", PropertyKind.Text, "0", expression = ExpressionMode.Expression))
+                add(spec("Data", "Target (expression)", item, "target", PropertyKind.OptionalText, expression = ExpressionMode.Expression))
+                add(spec("Data", "Minimum", item, "minimum", PropertyKind.Number, 0.0))
+                add(spec("Data", "Maximum", item, "maximum", PropertyKind.Number, 100.0))
+                add(PropertySpec("Ranges (from-to color; …)", item, "ranges", PropertyKind.Text, category = "Data",
+                    read = {
+                        item["ranges"].mutableArr().orEmpty().mapNotNull { it.mutableObj() }
+                            .joinToString("; ") { "${ReportJson.number(it.num("from"))}-${ReportJson.number(it.num("to"))} ${it.text("color") ?: ""}".trim() }
+                    },
+                    write = { text ->
+                        // "0-50 #E15759; 50-80 #F28E2B"
+                        val ranges = text.split(';').map { it.trim() }.filter { it.isNotEmpty() }.mapNotNull { part ->
+                            val bounds = part.substringBefore(' ').split('-')
+                            val from = bounds.getOrNull(0)?.replace(',', '.')?.toDoubleOrNull()
+                            val to = bounds.getOrNull(1)?.replace(',', '.')?.toDoubleOrNull()
+                            if (from == null || to == null) null else linkedMapOf<String, Any?>("from" to from, "to" to to, "color" to part.substringAfter(' ', "").trim())
+                        }
+                        if (ranges.isEmpty()) item.remove("ranges") else item["ranges"] = ArrayList<Any?>(ranges)
+                    }))
+                add(spec("Appearance", "Kind", item, "kind", PropertyKind.Choice, "Circular", listOf("Circular", "Linear")))
+                add(spec("Appearance", "Color", item, "color", PropertyKind.OptionalText))
+                add(spec("Appearance", "Text color", item, "textColor", PropertyKind.OptionalText))
+                add(spec("Appearance", "Show value", item, "showValue", PropertyKind.Bool, true))
+                add(spec("Appearance", "Value format", item, "format", PropertyKind.OptionalText, format = true))
+                add(spec("Appearance", "Font size", item, "fontSize", PropertyKind.OptionalNumber))
             }
             "subreport" -> {
                 add(spec("Data", "Report name", item, "reportName", PropertyKind.OptionalText))
@@ -448,7 +544,9 @@ internal object ReportPropertySpecs {
                 add(spec("Behavior", "Can shrink", item, "canShrink", PropertyKind.Bool, false))
                 add(spec("Behavior", "Word wrap", item, "wordWrap", PropertyKind.Bool, true))
                 add(spec("Data", "Null value text", item, "nullValueText", PropertyKind.OptionalText))
-                add(intChoice("Appearance", "Angle", item, "angle", listOf(0, 90, 180, 270)))
+                add(PropertySpec("Angle (degrees)", item, "angle", PropertyKind.Choice, options = listOf("0", "90", "180", "270", "45", "-45"), category = "Appearance",
+                    read = { ((item["angle"] as? Number)?.toInt() ?: 0).toString() },
+                    write = { text -> text.toIntOrNull()?.let { if (it == 0) item.remove("angle") else item["angle"] = it } }))
                 add(spec("Behavior", "Text trimming", item, "trimming", PropertyKind.Choice, "None", listOf("None", "Ellipsis")))
                 add(spec("Behavior", "Process duplicates", item, "processDuplicates", PropertyKind.Choice, "Leave", listOf("Leave", "Merge", "Suppress", "SuppressAndShrink")))
                 for (key in listOf("Color", "Background", "Bold", "Italic", "FontSize", "Align", "BorderColor", "Style")) add(binding(item, key))

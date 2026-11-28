@@ -400,7 +400,8 @@ public static class ReportDesigner
             "xlsx" => ReportDocumentFormat.Xlsx,
             "csv" => ReportDocumentFormat.Csv,
             "html" => ReportDocumentFormat.Html,
-            string other => throw new GeneratorException($"--format html, pdf, xlsx ya da csv olmalı: {other}"),
+            "docx" => ReportDocumentFormat.Docx,
+            string other => throw new GeneratorException($"--format html, pdf, xlsx, csv ya da docx olmalı: {other}"),
         };
         string output = options.Output ?? Path.Combine(Path.GetTempPath(), "canfxgen-preview", Path.GetFileNameWithoutExtension(file) + ReportDocumentExporter.FileExtension(format));
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!);

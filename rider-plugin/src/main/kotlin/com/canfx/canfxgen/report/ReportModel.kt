@@ -179,6 +179,13 @@ internal class ReportModel(val root: MutableMap<String, Any?>) {
                 "category" to "", "series" to arrayListOf<Any?>(linkedMapOf<String, Any?>("value" to "Count()")),
             )
             "image" -> linkedMapOf("type" to "image", "x" to x, "y" to y, "width" to 30.0, "height" to 20.0, "sizing" to "Zoom")
+            "checkbox" -> linkedMapOf("type" to "checkbox", "x" to x, "y" to y, "width" to 35.0, "height" to 5.0, "checked" to "false", "text" to "Check box")
+            "pageinfo" -> linkedMapOf("type" to "pageinfo", "x" to x, "y" to y, "width" to 40.0, "height" to 6.0, "kind" to "NumberOfTotal")
+            "pagebreak" -> linkedMapOf("type" to "pagebreak", "x" to 0.0, "y" to y, "width" to width, "height" to 0.0)
+            "barcode" -> linkedMapOf("type" to "barcode", "x" to x, "y" to y, "width" to 45.0, "height" to 15.0, "symbology" to "Code128", "text" to "123456")
+            "panel" -> linkedMapOf("type" to "panel", "x" to x, "y" to y, "width" to minOf(80.0, width), "height" to 20.0, "borderWidth" to 0.5, "items" to arrayListOf<Any?>())
+            "sparkline" -> linkedMapOf("type" to "sparkline", "x" to x, "y" to y, "width" to 30.0, "height" to 8.0, "value" to "", "view" to "Line")
+            "gauge" -> linkedMapOf("type" to "gauge", "x" to x, "y" to y, "width" to 35.0, "height" to 22.0, "value" to "0", "kind" to "Circular", "maximum" to 100.0)
             "subreport" -> linkedMapOf("type" to "subreport", "x" to x, "y" to y, "width" to minOf(150.0, width), "height" to 10.0, "reportName" to "", "parameters" to linkedMapOf<String, Any?>())
             else -> textItem(x, y, 40.0, 6.0, "Text")
         }

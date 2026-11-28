@@ -377,8 +377,185 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
             "chart" -> paintChart(g2, item, r)
             "image" -> paintImage(g2, item, r)
             "subreport" -> placeholder(g2, r, "Subreport", item.text("reportName")?.takeIf { it.isNotBlank() } ?: if (item["report"] != null) "(inline report)" else "(choose a report)")
+            "checkbox" -> paintCheckBox(g2, item, r)
+            "pageinfo" -> paintText(g2, LinkedHashMap(item).apply { put("text", pageInfoText(item)) }, r)
+            "pagebreak" -> paintPageBreak(g2, r)
+            "barcode" -> paintBarcode(g2, item, r)
+            "panel" -> paintPanel(g2, item, r, layout)
+            "sparkline" -> paintSparkline(g2, item, r)
+            "gauge" -> paintGauge(g2, item, r)
             else -> paintText(g2, item, r)
         }
+    }
+
+    /** Onay kutusu: kutu (işaret ifadesi sabit true ise tik) ve yanında metin. */
+    private fun paintCheckBox(g2: Graphics2D, item: Map<String, Any?>, r: Rectangle) {
+        val box = minOf(px(item.num("glyphSize", 3.5)), r.height, r.width)
+        val right = item.text("glyphAlign") == "Right"
+        val bx = if (right) r.x + r.width - box else r.x
+        val by = r.y + (r.height - box) / 2
+        g2.color = Color.WHITE
+        g2.fillRect(bx, by, box, box)
+        g2.color = color(item.text("color")) ?: Color.BLACK
+        g2.drawRect(bx, by, box, box)
+        if (item.text("checked")?.trim().equals("true", ignoreCase = true)) {
+            g2.stroke = BasicStroke(maxOf(1f, box / 8f))
+            g2.drawLine(bx + box / 5, by + box / 2, bx + box * 2 / 5, by + box * 4 / 5)
+            g2.drawLine(bx + box * 2 / 5, by + box * 4 / 5, bx + box * 4 / 5, by + box / 5)
+            g2.stroke = BasicStroke(1f)
+        }
+        val gap = px(1.0)
+        val textArea = if (right) Rectangle(r.x, r.y, r.width - box - gap, r.height) else Rectangle(r.x + box + gap, r.y, r.width - box - gap, r.height)
+        item.text("text")?.takeIf { it.isNotEmpty() }?.let { drawText(g2, display(it), textArea, item.num("fontSize", 9.0), 0, "Left", color(item.text("color")) ?: Color.BLACK) }
+    }
+
+    /** Sayfa bilgisinin yüzeydeki görünümü (# sayfa numarası yerine). */
+    private fun pageInfoText(item: Map<String, Any?>): String {
+        item.text("format")?.takeIf { it.isNotBlank() }?.let { return it.replace("{0}", "#").replace("{1}", "#") }
+        return when (item.text("kind") ?: "NumberOfTotal") {
+            "PageNumber" -> "[Page #]"
+            "TotalPages" -> "[Total Pages]"
+            "DateTime" -> "[Date Time]"
+            "RowNumber" -> "[Row #]"
+            else -> "Page # of #"
+        }
+    }
+
+    /** Sayfa sonu: bant genişliğinde kesikli kırmızı çizgi. */
+    private fun paintPageBreak(g2: Graphics2D, r: Rectangle) {
+        g2.color = JBColor(Color(0xD14343), Color(0xE06C6C))
+        g2.stroke = BasicStroke(1.5f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, floatArrayOf(6f, 4f), 0f)
+        val width = maxOf(r.width, px(40.0))
+        g2.drawLine(r.x, r.y, r.x + width, r.y)
+        g2.stroke = BasicStroke(1f)
+        g2.font = Font(Font.SANS_SERIF, Font.ITALIC, JBUI.scale(9))
+        g2.drawString("Page Break", r.x + JBUI.scale(4), r.y - JBUI.scale(2))
+    }
+
+    /** Barkod: metinden türetilen örnek çubuklar (QR'de kareler); gerçek kodlama çalışırken. */
+    private fun paintBarcode(g2: Graphics2D, item: Map<String, Any?>, r: Rectangle) {
+        g2.color = color(item.text("background")) ?: Color.WHITE
+        g2.fillRect(r.x, r.y, r.width, r.height)
+        val ink = color(item.text("color")) ?: Color.BLACK
+        val text = item.text("text") ?: ""
+        val showText = item.flag("showText", true) && item.text("symbology") != "QRCode"
+        val textHeight = if (showText) px(3.0) else 0
+        var seed = text.hashCode().toLong() xor 0x5DEECE66DL
+        fun next(bound: Int): Int {
+            seed = (seed * 0x5DEECE66DL + 0xBL) and ((1L shl 48) - 1)
+            return ((seed ushr 17) % bound).toInt().let { if (it < 0) -it else it }
+        }
+        g2.color = ink
+        if (item.text("symbology") == "QRCode") {
+            val size = minOf(r.width, r.height)
+            val cells = 21
+            val cell = maxOf(1, size / cells)
+            val ox = r.x + (r.width - cell * cells) / 2
+            val oy = r.y + (r.height - cell * cells) / 2
+            for (row in 0 until cells) for (column in 0 until cells) {
+                val finder = (row < 7 && column < 7) || (row < 7 && column >= cells - 7) || (row >= cells - 7 && column < 7)
+                val on = if (finder) {
+                    val rr = if (row >= cells - 7) row - (cells - 7) else row
+                    val cc = if (column >= cells - 7) column - (cells - 7) else column
+                    rr == 0 || rr == 6 || cc == 0 || cc == 6 || (rr in 2..4 && cc in 2..4)
+                } else next(2) == 0
+                if (on) g2.fillRect(ox + column * cell, oy + row * cell, cell, cell)
+            }
+        } else {
+            var x = r.x + px(2.0)
+            val end = r.x + r.width - px(2.0)
+            while (x < end) {
+                val w = 1 + next(3)
+                if (next(2) == 0) g2.fillRect(x, r.y + px(1.0), minOf(w, end - x), r.height - textHeight - px(1.0))
+                x += w
+            }
+        }
+        if (showText) drawText(g2, text, Rectangle(r.x, r.y + r.height - textHeight - px(1.0), r.width, textHeight + px(1.0)), item.num("fontSize", 7.0), 0, "Center", ink)
+    }
+
+    /** Panel: çerçeve / arka plan ve içindeki öğeler (konumları panele göre; yüzeyde seçilmez). */
+    private fun paintPanel(g2: Graphics2D, item: Map<String, Any?>, r: Rectangle, layout: BandLayout) {
+        color(item.text("background"))?.let { g2.color = it; g2.fillRect(r.x, r.y, r.width, r.height) }
+        if (item.num("borderWidth") > 0) {
+            g2.color = color(item.text("borderColor")) ?: Color.BLACK
+            g2.drawRect(r.x, r.y, r.width, r.height)
+        } else {
+            g2.color = JBColor(Color(0x9AA3AF), Color(0x6B7280))
+            g2.stroke = BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, floatArrayOf(3f, 3f), 0f)
+            g2.drawRect(r.x, r.y, r.width, r.height)
+            g2.stroke = BasicStroke(1f)
+        }
+        for (child in item["items"].mutableArr().orEmpty().mapNotNull { it.mutableObj() }) {
+            val placed = LinkedHashMap(child).apply {
+                put("x", item.num("x") + child.num("x"))
+                put("y", item.num("y") + child.num("y"))
+            }
+            paintItem(g2, placed, layout)
+        }
+    }
+
+    /** Sparkline: örnek değerlerle çizgi / alan / çubuk / kazanç-kayıp. */
+    private fun paintSparkline(g2: Graphics2D, item: Map<String, Any?>, r: Rectangle) {
+        val values = listOf(0.3, 0.6, 0.45, 0.8, 0.55, 0.9, 0.7)
+        val ink = color(item.text("color")) ?: Color(0x4E79A7)
+        g2.color = ink
+        val inner = Rectangle(r.x + px(0.5), r.y + px(0.5), r.width - px(1.0), r.height - px(1.0))
+        when (item.text("view") ?: "Line") {
+            "Bar", "WinLoss" -> values.forEachIndexed { i, v ->
+                val w = maxOf(1, inner.width / values.size)
+                val h = if (item.text("view") == "WinLoss") inner.height / 2 else (v * inner.height).toInt()
+                val top = if (item.text("view") == "WinLoss" && i % 3 == 2) inner.y + inner.height / 2 else inner.y + inner.height - h
+                if (item.text("view") == "WinLoss" && i % 3 == 2) g2.color = color(item.text("negativeColor")) ?: Color(0xE15759)
+                g2.fillRect(inner.x + i * w + w / 6, top, maxOf(1, w * 2 / 3), h)
+                g2.color = ink
+            }
+            else -> {
+                val xs = values.indices.map { inner.x + it * inner.width / (values.size - 1) }
+                val ys = values.map { inner.y + inner.height - (it * inner.height).toInt() }
+                if (item.text("view") == "Area") {
+                    val polygon = java.awt.Polygon()
+                    polygon.addPoint(xs.first(), inner.y + inner.height)
+                    xs.indices.forEach { polygon.addPoint(xs[it], ys[it]) }
+                    polygon.addPoint(xs.last(), inner.y + inner.height)
+                    g2.color = Color(ink.red, ink.green, ink.blue, 90)
+                    g2.fillPolygon(polygon)
+                    g2.color = ink
+                }
+                g2.stroke = BasicStroke(maxOf(1f, item.num("lineWidth", 1.0).toFloat()))
+                for (i in 1 until values.size) g2.drawLine(xs[i - 1], ys[i - 1], xs[i], ys[i])
+                g2.stroke = BasicStroke(1f)
+            }
+        }
+    }
+
+    /** Gösterge: yarım daire (ibre) ya da yatay çubuk; aralık renkleri ve değer metni. */
+    private fun paintGauge(g2: Graphics2D, item: Map<String, Any?>, r: Rectangle) {
+        val ink = color(item.text("color")) ?: Color(0x4E79A7)
+        val track = JBColor(Color(0xE5E7EB), Color(0x4B5563))
+        if (item.text("kind") == "Linear") {
+            val bar = Rectangle(r.x + px(1.0), r.y + r.height / 3, r.width - px(2.0), maxOf(2, r.height / 3))
+            g2.color = track
+            g2.fillRect(bar.x, bar.y, bar.width, bar.height)
+            g2.color = ink
+            g2.fillRect(bar.x, bar.y, bar.width * 3 / 5, bar.height)
+        } else {
+            val size = minOf(r.width, r.height * 2) - px(2.0)
+            val ox = r.x + (r.width - size) / 2
+            val oy = r.y + px(1.0)
+            g2.stroke = BasicStroke(maxOf(2f, size / 8f))
+            g2.color = track
+            g2.drawArc(ox, oy, size, size, 0, 180)
+            g2.color = ink
+            g2.drawArc(ox, oy, size, size, 72, 108)
+            g2.stroke = BasicStroke(1.5f)
+            val cx = ox + size / 2
+            val cy = oy + size / 2
+            g2.color = JBColor.foreground()
+            g2.drawLine(cx, cy, cx + (size / 2.4 * Math.cos(Math.toRadians(72.0))).toInt(), cy - (size / 2.4 * Math.sin(Math.toRadians(72.0))).toInt())
+            g2.stroke = BasicStroke(1f)
+        }
+        if (item.flag("showValue", true))
+            drawText(g2, display(item.text("value") ?: ""), Rectangle(r.x, r.y + r.height * 2 / 3, r.width, r.height / 3), item.num("fontSize", 8.0), Font.BOLD, "Center", color(item.text("textColor")) ?: JBColor.foreground())
     }
 
     /** Öğenin değerleri, adlı biçimin (styles) değerleri altında: yüzey çalışma zamanı gibi görünsün. */
@@ -924,8 +1101,12 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
         val menu = JPopupMenu()
         val x = toMm(e.x - left).coerceAtLeast(0.0)
         val y = toMm(e.y - layout.top).coerceAtLeast(0.0)
-        for ((type, label) in TOOLS)
-            menu.add(JMenuItem("Add $label", ToolIcon(type)).apply { addActionListener { addItem(type, layout.ref.slot, x, y) } })
+        for ((group, tools) in TOOL_GROUPS) {
+            val submenu = JMenu("Add $group")
+            for ((type, label) in tools)
+                submenu.add(JMenuItem(label, ToolIcon(type)).apply { addActionListener { addItem(type, layout.ref.slot, x, y) } })
+            menu.add(submenu)
+        }
         if (selection.isNotEmpty()) {
             menu.addSeparator()
             menu.add(JMenuItem("Duplicate").apply { addActionListener { duplicateSelected() } })
@@ -1042,8 +1223,21 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
 
     companion object {
         private const val CLIPBOARD_PREFIX = "canfx-report-items:"
-        /** Araç kutusu: tür → görünen ad. */
-        val TOOLS = listOf("text" to "Label", "line" to "Line", "rectangle" to "Shape", "table" to "Table", "matrix" to "Pivot Grid (Matrix)", "subreport" to "Sub-Report", "chart" to "Chart", "image" to "Picture Box")
+        /** Araç kutusu grupları (DevExpress'teki gibi): grup → (tür, görünen ad). */
+        val TOOL_GROUPS: List<Pair<String, List<Pair<String, String>>>> = listOf(
+            "Basic Controls" to listOf(
+                "text" to "Label", "checkbox" to "Check Box", "image" to "Picture Box", "panel" to "Panel", "table" to "Table",
+                "pageinfo" to "Page Info", "pagebreak" to "Page Break",
+            ),
+            "Graphics" to listOf("line" to "Line", "rectangle" to "Shape"),
+            "Data Visualization" to listOf(
+                "chart" to "Chart", "sparkline" to "Sparkline", "gauge" to "Gauge", "barcode" to "Barcode", "matrix" to "Pivot Grid (Matrix)",
+            ),
+            "Report Composition" to listOf("subreport" to "Sub-Report"),
+        )
+
+        /** Araç kutusu: tür → görünen ad (gruplar düzleştirilmiş). */
+        val TOOLS: List<Pair<String, String>> = TOOL_GROUPS.flatMap { it.second }
 
         /** `{[alan]}` tek başına alan ifadesi. */
         private val BOUND_FIELD = Regex("""\{\[[^\]]+]}""")
