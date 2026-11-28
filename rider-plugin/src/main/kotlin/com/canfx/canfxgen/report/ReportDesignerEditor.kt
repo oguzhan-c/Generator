@@ -467,7 +467,7 @@ internal class ReportDesignerPanel(
             }
             "chart" -> {
                 val kinds = DefaultActionGroup("Chart Type", true)
-                for (kind in listOf("Column", "Bar", "Line", "Area", "Pie", "Doughnut"))
+                for (kind in listOf("Column", "Bar", "Line", "Area", "Pie", "Doughnut", "StackedColumn", "FullStackedColumn", "StackedBar", "FullStackedBar", "StackedArea", "Spline", "Point"))
                     kinds.add(action(kind, "$kind chart", null) { item["kind"] = kind; changed("Chart type") })
                 group.add(kinds)
                 group.add(action("Category…", "Expression the rows are grouped by", null) {
@@ -499,6 +499,28 @@ internal class ReportDesignerPanel(
                     sizing.add(action(mode, "$mode sizing", null) { item["sizing"] = mode; changed("Image sizing") })
                 group.add(sizing)
             }
+            "checkbox" -> {
+                group.add(expressionAction("Checked…", "Expression for the check state (true / false / null)", item, "checked", ExpressionMode.Expression))
+                group.add(expressionAction("Text…", "Label next to the box", item, "text", ExpressionMode.Template))
+            }
+            "barcode" -> {
+                val symbology = DefaultActionGroup("Symbology", true)
+                for (kind in listOf("Code128", "Code39", "Ean13", "QRCode"))
+                    symbology.add(action(kind, "$kind barcode", null) { item["symbology"] = kind; changed("Barcode symbology") })
+                group.add(symbology)
+                group.add(expressionAction("Text…", "Encoded value", item, "text", ExpressionMode.Template))
+                group.add(toggle("Show Text", item, "showText", true))
+            }
+            "sparkline", "gauge" -> {
+                group.add(expressionAction("Value…", "Expression of the value", item, "value", ExpressionMode.Expression))
+                if (type == "gauge") group.add(expressionAction("Target…", "Target marker", item, "target", ExpressionMode.Expression))
+            }
+            "pageinfo" -> {
+                val kinds = DefaultActionGroup("Kind", true)
+                for (kind in listOf("PageNumber", "NumberOfTotal", "TotalPages", "DateTime", "RowNumber"))
+                    kinds.add(action(kind, kind, null) { item["kind"] = kind; changed("Page info kind") })
+                group.add(kinds)
+            }
             "subreport" -> group.add(action("Choose Report…", "Picks a report from the project", AllIcons.Actions.Find) {
                 val choice = Messages.showEditableChooseDialog("Report to embed:", "Subreport", null, reportNames.toTypedArray(), item.text("reportName") ?: reportNames.firstOrNull() ?: "", null)
                 if (!choice.isNullOrBlank()) {
@@ -507,8 +529,23 @@ internal class ReportDesignerPanel(
                 }
             })
         }
-        if (type == "text")
-            group.add(action("Formatting Rules…", "Conditional styles (e.g. even rows, large amounts)", null) { editRules(item) })
+        if (type != "pagebreak") {
+            group.add(action("Formatting Rules…", "Conditional styles and visibility (e.g. even rows, large amounts)", null) { editRules(item) })
+            val navigation = DefaultActionGroup("Navigation", true)
+            navigation.add(expressionAction("Bookmark…", "Text shown in the document map", item, "bookmark", ExpressionMode.Template))
+            navigation.add(expressionAction("Hyperlink…", "URL (https://…, mailto:…) or #anchor", item, "url", ExpressionMode.Template))
+            navigation.add(expressionAction("Anchor…", "Name that #anchor links jump to", item, "anchor", ExpressionMode.Template))
+            navigation.add(action("Drill-through Report…", "Opens another report with parameters when clicked in the viewer", null) {
+                val choice = Messages.showEditableChooseDialog("Report to open:", "Drill-through", null, reportNames.toTypedArray(),
+                    item["drillThrough"].mutableObj()?.text("report") ?: reportNames.firstOrNull() ?: "", null)
+                if (choice == null) return@action
+                if (choice.isBlank()) item.remove("drillThrough")
+                else (item["drillThrough"].mutableObj() ?: linkedMapOf<String, Any?>("parameters" to linkedMapOf<String, Any?>()).also { item["drillThrough"] = it })["report"] = choice
+                changed("Drill-through")
+            })
+            if (type == "text") navigation.add(expressionAction("Interactive Sorting…", "Field the detail is sorted by when the header is clicked", item, "sortField", ExpressionMode.Expression))
+            group.add(navigation)
+        }
         group.add(Separator.getInstance())
         group.add(action("Visible When…", "Expression that decides whether the item prints", null) {
             val visible = openExpression(ExpressionMode.Expression, "Visible", item.text("visible") ?: "") ?: return@action
@@ -519,6 +556,14 @@ internal class ReportDesignerPanel(
         val popup = ActionManager.getInstance().createActionPopupMenu("CanFxReportSmartTag", group)
         popup.component.show(canvas, x, y)
     }
+
+    /** Smart tag: ifadeyi Expression Editor ile düzenler; boş bırakılırsa anahtar silinir. */
+    private fun expressionAction(label: String, description: String, item: MutableMap<String, Any?>, key: String, mode: ExpressionMode) =
+        action(label, description, null) {
+            val value = openExpression(mode, label.removeSuffix("…"), item.text(key) ?: "") ?: return@action
+            if (value.isBlank()) item.remove(key) else item[key] = value
+            changed(label.removeSuffix("…"))
+        }
 
     /** Detay raporu: alt kaynak ve ilişki (ana anahtar = alt anahtar) sorulur; boş detay bandıyla eklenir. */
     private fun addDetailReport() {

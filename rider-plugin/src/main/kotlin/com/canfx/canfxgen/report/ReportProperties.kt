@@ -233,7 +233,7 @@ internal class PropertyTable(
     }
 
     private companion object {
-        val CATEGORIES = listOf("Data", "Values", "Values from data source", "Appearance", "Axes", "Layout", "Behavior", "Expressions", "Page", "Detail Report", "Group", "Columns", "Misc")
+        val CATEGORIES = listOf("Data", "Values", "Values from data source", "Appearance", "Axes", "Layout", "Behavior", "Navigation", "Expressions", "Page", "Watermark", "Export", "Detail Report", "Group", "Columns", "Misc")
     }
 }
 
@@ -397,6 +397,77 @@ internal object ReportPropertySpecs {
             spec("Page", "Margin top", page, "marginTop", PropertyKind.Number, 15.0),
             spec("Page", "Margin right", page, "marginRight", PropertyKind.Number, 15.0),
             spec("Page", "Margin bottom", page, "marginBottom", PropertyKind.Number, 15.0),
+            spec("Page", "Page color", page, "color", PropertyKind.OptionalText),
+            spec("Appearance", "Style sheet", root, "styleSheet", PropertyKind.OptionalText),
+        ) + watermark(root) + exportOptions(root)
+    }
+
+    /** Alt nesnedeki özellik (ör. watermark.text): değer yazılınca nesne oluşur, boşalınca silinir. */
+    private fun nested(
+        category: String, label: String, root: MutableMap<String, Any?>, path: List<String>, key: String, kind: PropertyKind, default: Any? = null,
+        options: List<String> = emptyList(), expression: ExpressionMode = ExpressionMode.None,
+    ): PropertySpec {
+        fun find(): MutableMap<String, Any?>? = path.fold(root as MutableMap<String, Any?>?) { node, part -> node?.get(part).mutableObj() }
+        fun ensure(): MutableMap<String, Any?> = path.fold(root) { node, part -> node[part].mutableObj() ?: linkedMapOf<String, Any?>().also { node[part] = it } }
+        fun prune() {
+            // Boş kalan alt nesneler silinir (içten dışa).
+            for (depth in path.size downTo 1) {
+                val parent = path.take(depth - 1).fold(root as MutableMap<String, Any?>?) { node, part -> node?.get(part).mutableObj() } ?: return
+                if (parent[path[depth - 1]].mutableObj()?.isEmpty() == true) parent.remove(path[depth - 1])
+            }
+        }
+        return PropertySpec(
+            label, root, path.first(), kind, default, options, category = category, expression = expression, description = "${path.joinToString(".")}.$key",
+            read = {
+                val value = find()?.get(key) ?: default
+                when (value) {
+                    null -> if (kind == PropertyKind.Bool) "false" else ""
+                    is Number -> ReportJson.number(value.toDouble())
+                    else -> value.toString()
+                }
+            },
+            write = { text ->
+                val converted: Any? = when (kind) {
+                    PropertyKind.Bool -> text.toBoolean().takeIf { it != default }
+                    PropertyKind.Number, PropertyKind.OptionalNumber -> text.replace(',', '.').toDoubleOrNull()?.takeIf { it != default }
+                    else -> if (options == listOf("true", "false")) text.toBooleanStrictOrNull() else text.ifEmpty { null }?.takeIf { it != default }
+                }
+                if (converted == null) find()?.remove(key) else ensure()[key] = converted
+                prune()
+            },
+        )
+    }
+
+    private fun watermark(root: MutableMap<String, Any?>): List<PropertySpec> {
+        val w = listOf("watermark")
+        return listOf(
+            nested("Watermark", "Text", root, w, "text", PropertyKind.OptionalText, expression = ExpressionMode.Template),
+            nested("Watermark", "Color", root, w, "color", PropertyKind.OptionalText, "#D9D9D9"),
+            nested("Watermark", "Font size (pt)", root, w, "fontSize", PropertyKind.Number, 64.0),
+            nested("Watermark", "Bold", root, w, "bold", PropertyKind.Bool, true),
+            nested("Watermark", "Angle", root, w, "angle", PropertyKind.Number, 45.0),
+            nested("Watermark", "Image (base64 / report image name)", root, w, "image", PropertyKind.OptionalText),
+            nested("Watermark", "Image sizing", root, w, "imageSizing", PropertyKind.Choice, "Zoom", listOf("Normal", "Stretch", "Zoom", "Squeeze")),
+            nested("Watermark", "Show behind", root, w, "showBehind", PropertyKind.Bool, true),
+            nested("Watermark", "Pages (1,3-5)", root, w, "pages", PropertyKind.OptionalText),
+        )
+    }
+
+    private fun exportOptions(root: MutableMap<String, Any?>): List<PropertySpec> {
+        val e = listOf("exportOptions")
+        val pdf = listOf("exportOptions", "pdf")
+        return listOf(
+            nested("Export", "Page range (1,3-5)", root, e, "pageRange", PropertyKind.OptionalText),
+            nested("Export", "PDF author", root, pdf, "author", PropertyKind.OptionalText),
+            nested("Export", "PDF subject", root, pdf, "subject", PropertyKind.OptionalText),
+            nested("Export", "PDF keywords", root, pdf, "keywords", PropertyKind.OptionalText),
+            nested("Export", "PDF creator", root, pdf, "creator", PropertyKind.OptionalText),
+            nested("Export", "PDF allow print", root, pdf, "allowPrint", PropertyKind.OptionalChoice, options = listOf("true", "false")),
+            nested("Export", "PDF allow copy", root, pdf, "allowCopy", PropertyKind.OptionalChoice, options = listOf("true", "false")),
+            nested("Export", "PDF allow modify", root, pdf, "allowModify", PropertyKind.OptionalChoice, options = listOf("true", "false")),
+            nested("Export", "PDF show document map", root, pdf, "showDocumentMap", PropertyKind.OptionalChoice, options = listOf("true", "false")),
+            nested("Export", "CSV separator (\\t: tab)", root, listOf("exportOptions", "csv"), "separator", PropertyKind.OptionalText),
+            nested("Export", "Excel sheet name", root, listOf("exportOptions", "xlsx"), "sheetName", PropertyKind.OptionalText),
         )
     }
 
@@ -418,6 +489,11 @@ internal object ReportPropertySpecs {
         add(binding(band, "Background", "Background (expression)"))
         add(spec("Appearance", "Odd row style", band, "oddStyle", PropertyKind.OptionalChoice, options = styles))
         add(spec("Appearance", "Even row style", band, "evenStyle", PropertyKind.OptionalChoice, options = styles))
+        if (slot == "detail" || slot.startsWith("groups[")) {
+            add(spec("Behavior", "Drill-down control (item name)", band, "drillDownControl", PropertyKind.OptionalText))
+            add(spec("Behavior", "Drill-down expanded", band, "drillDownExpanded", PropertyKind.Bool, false))
+        }
+        if (slot == "detail") add(spec("Behavior", "Fill empty space", band, "fillEmptySpace", PropertyKind.Bool, false))
         if (slot == "detail") {
             add(PropertySpec("Column count", band, "columnCount", PropertyKind.Number, 1.0, category = "Columns",
                 read = { ((band["columnCount"] as? Number)?.toInt() ?: 1).toString() },
@@ -435,6 +511,7 @@ internal object ReportPropertySpecs {
             val report = entry["report"].mutableObj() ?: linkedMapOf<String, Any?>().also { entry["report"] = it }
             add(spec("Detail Report", "Name", entry, "name", PropertyKind.OptionalText))
             add(spec("Detail Report", "Data source", report, "dataSource", PropertyKind.OptionalChoice, options = sources))
+            add(spec("Detail Report", "Data member (nested collection field)", entry, "dataMember", PropertyKind.OptionalText))
             add(spec("Detail Report", "Parent key (expression)", entry, "parentKey", PropertyKind.OptionalText, expression = ExpressionMode.Expression))
             add(spec("Detail Report", "Child key (child field / expression)", entry, "childKey", PropertyKind.OptionalText))
             add(spec("Detail Report", "Filter (child expression)", report, "filterExpression", PropertyKind.OptionalText))
@@ -465,6 +542,29 @@ internal object ReportPropertySpecs {
         add(spec("Layout", "Width (mm)", item, "width", PropertyKind.Number, 30.0))
         add(spec("Layout", "Height (mm)", item, "height", PropertyKind.Number, 6.0))
         add(spec("Behavior", "Visible (expression)", item, "visible", PropertyKind.OptionalText, expression = ExpressionMode.Expression))
+        if (item.text("type") != "pagebreak") {
+            add(spec("Navigation", "Bookmark", item, "bookmark", PropertyKind.OptionalText, expression = ExpressionMode.Template))
+            add(PropertySpec("Bookmark level (empty: auto)", item, "bookmarkLevel", PropertyKind.OptionalNumber, category = "Navigation",
+                read = { (item["bookmarkLevel"] as? Number)?.toInt()?.toString() ?: "" },
+                write = { text -> val n = text.toIntOrNull(); if (n == null) item.remove("bookmarkLevel") else item["bookmarkLevel"] = n }))
+            add(spec("Navigation", "Hyperlink (URL / #anchor)", item, "url", PropertyKind.OptionalText, expression = ExpressionMode.Template))
+            add(spec("Navigation", "Anchor name", item, "anchor", PropertyKind.OptionalText, expression = ExpressionMode.Template))
+            add(PropertySpec("Drill-through report", item, "drillThrough", PropertyKind.OptionalText, category = "Navigation",
+                read = { item["drillThrough"].mutableObj()?.text("report") ?: "" },
+                write = { text ->
+                    if (text.isEmpty()) item.remove("drillThrough")
+                    else (item["drillThrough"].mutableObj() ?: linkedMapOf<String, Any?>("parameters" to linkedMapOf<String, Any?>()).also { item["drillThrough"] = it })["report"] = text
+                }))
+            add(PropertySpec("Drill-through parameters (name=[expr]; …)", item, "drillThrough", PropertyKind.OptionalText, category = "Navigation",
+                read = { item["drillThrough"].mutableObj()?.get("parameters").mutableObj().orEmpty().entries.joinToString("; ") { "${it.key}=${it.value}" } },
+                write = { text ->
+                    item["drillThrough"].mutableObj()?.let { target ->
+                        target["parameters"] = LinkedHashMap<String, Any?>().apply {
+                            text.split(';').map { it.trim() }.filter { '=' in it }.forEach { put(it.substringBefore('=').trim(), it.substringAfter('=').trim()) }
+                        }
+                    }
+                }))
+        }
         when (item.text("type")) {
             "line" -> {
                 add(spec("Appearance", "Color", item, "color", PropertyKind.Text, "#000000"))
@@ -658,6 +758,7 @@ internal object ReportPropertySpecs {
                 add(spec("Behavior", "Can shrink", item, "canShrink", PropertyKind.Bool, false))
                 add(spec("Behavior", "Word wrap", item, "wordWrap", PropertyKind.Bool, true))
                 add(spec("Data", "Null value text", item, "nullValueText", PropertyKind.OptionalText))
+                add(spec("Behavior", "Interactive sorting (expression)", item, "sortField", PropertyKind.OptionalText, expression = ExpressionMode.Expression))
                 add(PropertySpec("Angle (degrees)", item, "angle", PropertyKind.Choice, options = listOf("0", "90", "180", "270", "45", "-45"), category = "Appearance",
                     read = { ((item["angle"] as? Number)?.toInt() ?: 0).toString() },
                     write = { text -> text.toIntOrNull()?.let { if (it == 0) item.remove("angle") else item["angle"] = it } }))

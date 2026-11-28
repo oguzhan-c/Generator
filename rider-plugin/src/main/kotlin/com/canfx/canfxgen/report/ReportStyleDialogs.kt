@@ -129,19 +129,37 @@ internal class ReportRulesDialog(
 
     private val tableModel = object : AbstractTableModel() {
         override fun getRowCount() = result.size
-        override fun getColumnCount() = 2
-        override fun getColumnName(column: Int) = if (column == 0) "Condition" else "Style"
+        override fun getColumnCount() = 3
+        override fun getColumnName(column: Int) = when (column) {
+            0 -> "Condition"
+            1 -> "Style"
+            else -> "Visible"
+        }
         override fun isCellEditable(row: Int, column: Int) = true
-        override fun getValueAt(row: Int, column: Int): Any = result[row].text(if (column == 0) "condition" else "style") ?: ""
+        override fun getValueAt(row: Int, column: Int): Any = when (column) {
+            2 -> (result[row]["visible"] as? Boolean)?.toString() ?: ""
+            else -> result[row].text(if (column == 0) "condition" else "style") ?: ""
+        }
         override fun setValueAt(value: Any?, row: Int, column: Int) {
-            result[row][if (column == 0) "condition" else "style"] = value?.toString()?.trim() ?: ""
+            val text = value?.toString()?.trim() ?: ""
+            when (column) {
+                // Görünürlük: boş (değiştirmez), true (gösterir), false (gizler)
+                2 -> text.toBooleanStrictOrNull().let { if (it == null) result[row].remove("visible") else result[row]["visible"] = it }
+                // Görünürlüğü olan kuralın biçimi boş kalabilir
+                1 -> if (text.isEmpty()) result[row].remove("style") else result[row]["style"] = text
+                else -> result[row]["condition"] = text
+            }
             fireTableRowsUpdated(row, row)
         }
     }
 
     private val table = object : JBTable(tableModel) {
         override fun getCellEditor(row: Int, column: Int): TableCellEditor =
-            if (column == 1) DefaultCellEditor(ComboBox(styles.toTypedArray())) else ConditionEditor()
+            when (column) {
+                1 -> DefaultCellEditor(ComboBox((listOf("") + styles).toTypedArray()))
+                2 -> DefaultCellEditor(ComboBox(arrayOf("", "true", "false")))
+                else -> ConditionEditor()
+            }
     }
 
     init {
@@ -180,7 +198,7 @@ internal class ReportRulesDialog(
         return JPanel(BorderLayout()).apply {
             add(panel, BorderLayout.CENTER)
             if (styles.isEmpty())
-                add(com.intellij.ui.components.JBLabel("Add a style first (toolbar: Styles…).").apply { border = JBUI.Borders.emptyTop(6) }, BorderLayout.SOUTH)
+                add(com.intellij.ui.components.JBLabel("Add a style first (toolbar: Styles…), or use only Visible to hide / show.").apply { border = JBUI.Borders.emptyTop(6) }, BorderLayout.SOUTH)
             preferredSize = Dimension(JBUI.scale(560), JBUI.scale(300))
         }
     }

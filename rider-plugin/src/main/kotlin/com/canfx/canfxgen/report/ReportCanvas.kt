@@ -183,6 +183,20 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
             return selection.map { s -> items.indexOfFirst { it === s } }.filter { it >= 0 }
         }
 
+    /** Collapse Other Bands: yalnızca bu bant açık kalır (yalnızca görünüm). */
+    fun collapseOthers(slot: String) {
+        collapsed.clear()
+        host.model?.bands()?.map { it.slot }?.filter { it != slot }?.forEach { collapsed.add(it) }
+        revalidate()
+        repaint()
+    }
+
+    fun expandAll() {
+        collapsed.clear()
+        revalidate()
+        repaint()
+    }
+
     fun toggleCollapsed(slot: String) {
         if (!collapsed.add(slot)) collapsed.remove(slot)
         revalidate()
@@ -1267,6 +1281,8 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
             }
         }
         menu.add(JMenuItem(if (layout.ref.slot in collapsed) "Expand Band" else "Collapse Band").apply { addActionListener { toggleCollapsed(layout.ref.slot) } })
+        menu.add(JMenuItem("Collapse Other Bands").apply { addActionListener { collapseOthers(layout.ref.slot) } })
+        if (collapsed.isNotEmpty()) menu.add(JMenuItem("Expand All Bands").apply { addActionListener { expandAll() } })
         menu.show(this, e.x, e.y)
     }
 

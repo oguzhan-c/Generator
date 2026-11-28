@@ -58,6 +58,7 @@ Hedef sürüm: 0.8.0 (CanFx 0.6.0 ile; önce Core yayınlanmalı).
 - Rapor tasarımcısı: akıllı hizalama çizgileri (taşırken diğer öğelerin ve bandın kenar / ortalarına oturur; Alt ile kapalı), düzen komutları (aynı boyut, dikey ortalama, eşit / sıfır aralık, ızgaraya hizalama; biçim çubuğunda ve sağ tık Layout menüsünde).
 - Rapor tasarımcısı Property Grid: arama kutusu, açıklama kutusu, varsayılandan farklı değerler kalın, çoklu seçimde ortak özellikler (değer hepsine yazılır).
 - Rapor tasarımcısı: Parameters… diyaloğu (tip, varsayılan değer / ifade / tarih aralığı, çok değer, sabit değerler, kaynaktan değerler ve kademeli filtre) ve görsel Filter Editor (alan, işlem, değer satırları; hepsi / herhangi biri; düzenlenebilir ifade önizlemesi).
+- Rapor tasarımcısı: Navigation özellikleri ve smart tag menüsü (yer imi, köprü, çapa, ayrıntı raporu, etkileşimli sıralama), filigran / sayfa rengi / stil sayfası / dışa aktarma seçenekleri (rapor özellikleri), açılır bant (DrillDownControl), FillEmptySpace, detay raporunda DataMember; kurallar her öğede ve Visible sütunu; yeni öğelerin smart tag'leri; Collapse Other Bands / Expand All Bands.
 
 ### Düzeltildi
 
