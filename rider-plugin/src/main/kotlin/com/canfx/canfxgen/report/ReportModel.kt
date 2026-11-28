@@ -117,6 +117,7 @@ internal class ReportModel(val root: MutableMap<String, Any?>) {
                 "type" to "chart", "x" to x, "y" to y, "width" to minOf(120.0, width), "height" to 60.0, "kind" to "Column",
                 "category" to "", "series" to arrayListOf<Any?>(linkedMapOf<String, Any?>("value" to "Count()")),
             )
+            "image" -> linkedMapOf("type" to "image", "x" to x, "y" to y, "width" to 30.0, "height" to 20.0, "sizing" to "Zoom")
             "subreport" -> linkedMapOf("type" to "subreport", "x" to x, "y" to y, "width" to minOf(150.0, width), "height" to 10.0, "reportName" to "", "parameters" to linkedMapOf<String, Any?>())
             else -> textItem(x, y, 40.0, 6.0, "Text")
         }

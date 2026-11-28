@@ -175,7 +175,7 @@ internal class PropertyTable(
     }
 
     private companion object {
-        val CATEGORIES = listOf("Data", "Appearance", "Layout", "Behavior", "Page", "Group", "Misc")
+        val CATEGORIES = listOf("Data", "Appearance", "Layout", "Behavior", "Expressions", "Page", "Group", "Columns", "Misc")
     }
 }
 
@@ -202,6 +202,28 @@ internal object ReportPropertySpecs {
         spec("Appearance", "Borders", style, "borderSides", PropertyKind.OptionalText),
         spec("Layout", "Padding (mm)", style, "padding", PropertyKind.OptionalNumber),
         spec("Appearance", "Font family", style, "fontFamily", PropertyKind.OptionalText),
+    )
+
+    /**
+     * Özellik ifadesi (Expression Bindings): `bindings` sözlüğünde [key] → ifade. Boş bırakılırsa anahtar (ve boş kalan
+     * sözlük) silinir; değer satıra göre motorda hesaplanır.
+     */
+    private fun binding(target: MutableMap<String, Any?>, key: String, label: String = key) = PropertySpec(
+        label, target, "bindings", PropertyKind.OptionalText, category = "Expressions", expression = ExpressionMode.Expression,
+        read = { target["bindings"].mutableObj()?.entries?.firstOrNull { it.key.equals(key, ignoreCase = true) }?.value?.toString() ?: "" },
+        write = { text ->
+            val map = target["bindings"].mutableObj() ?: linkedMapOf<String, Any?>().also { target["bindings"] = it }
+            map.keys.filter { it.equals(key, ignoreCase = true) }.forEach { map.remove(it) }
+            if (text.isNotEmpty()) map[key] = text
+            if (map.isEmpty()) target.remove("bindings")
+        },
+    )
+
+    /** Tam sayı seçimi (ör. açı 0 / 90 / 180 / 270); dosyada sayı olarak. */
+    private fun intChoice(category: String, label: String, target: MutableMap<String, Any?>, key: String, options: List<Int>) = PropertySpec(
+        label, target, key, PropertyKind.Choice, options = options.map { it.toString() }, category = category,
+        read = { ((target[key] as? Number)?.toInt() ?: 0).toString() },
+        write = { text -> text.toIntOrNull()?.let { if (it == 0) target.remove(key) else target[key] = it } },
     )
 
     private val aligns = listOf("Left", "Center", "Right")
@@ -236,7 +258,7 @@ internal object ReportPropertySpecs {
     }
 
     /** Bant (ve grup bandıysa grubun ayarları). */
-    fun band(model: ReportModel, ref: BandRef): List<PropertySpec> = buildList {
+    fun band(model: ReportModel, ref: BandRef, styles: List<String> = emptyList()): List<PropertySpec> = buildList {
         val band = ref.band
         add(spec("Layout", "Height (mm)", band, "height", PropertyKind.Number, 10.0))
         add(spec("Behavior", "Can grow", band, "canGrow", PropertyKind.Bool, true))
@@ -246,6 +268,17 @@ internal object ReportPropertySpecs {
         add(spec("Behavior", "New page after", band, "pageBreakAfter", PropertyKind.Bool, false))
         add(spec("Behavior", "Visible (expression)", band, "visible", PropertyKind.OptionalText, expression = ExpressionMode.Expression))
         add(spec("Appearance", "Background", band, "background", PropertyKind.OptionalText))
+        add(binding(band, "Background", "Background (expression)"))
+        add(spec("Appearance", "Odd row style", band, "oddStyle", PropertyKind.OptionalChoice, options = styles))
+        add(spec("Appearance", "Even row style", band, "evenStyle", PropertyKind.OptionalChoice, options = styles))
+        if (ref.slot == "detail") {
+            add(PropertySpec("Column count", band, "columnCount", PropertyKind.Number, 1.0, category = "Columns",
+                read = { ((band["columnCount"] as? Number)?.toInt() ?: 1).toString() },
+                write = { text -> text.toIntOrNull()?.let { if (it <= 1) band.remove("columnCount") else band["columnCount"] = it } }))
+            add(spec("Columns", "Column width (mm, empty: auto)", band, "columnWidth", PropertyKind.OptionalNumber))
+            add(spec("Columns", "Column spacing (mm)", band, "columnSpacing", PropertyKind.Number, 0.0))
+            add(spec("Columns", "Direction", band, "columnDirection", PropertyKind.Choice, "AcrossThenDown", listOf("AcrossThenDown", "DownThenAcross")))
+        }
         if (ref.page) {
             add(spec("Behavior", "Print on first page", band, "printOnFirstPage", PropertyKind.Bool, true))
             add(spec("Behavior", "Print on last page", band, "printOnLastPage", PropertyKind.Bool, true))
@@ -254,6 +287,12 @@ internal object ReportPropertySpecs {
             model.groups.getOrNull(match.groupValues[1].toInt()).mutableObj()?.let { group ->
                 add(spec("Group", "Group by (expression)", group, "expression", PropertyKind.Text, expression = ExpressionMode.Expression))
                 add(spec("Group", "Descending", group, "descending", PropertyKind.Bool, false))
+                add(spec("Group", "Descending when (expression)", group, "descendingExpression", PropertyKind.OptionalText, expression = ExpressionMode.Expression))
+                add(spec("Group", "Sort groups by (summary)", group, "sortExpression", PropertyKind.OptionalText, expression = ExpressionMode.Expression))
+                add(spec("Group", "Sort groups descending", group, "sortDescending", PropertyKind.Bool, false))
+                add(PropertySpec("Top N groups", group, "top", PropertyKind.OptionalNumber, category = "Group",
+                    read = { (group["top"] as? Number)?.toInt()?.toString() ?: "" },
+                    write = { text -> val n = text.toIntOrNull(); if (n == null) group.remove("top") else group["top"] = n }))
                 add(spec("Group", "Keep group together", group, "keepTogether", PropertyKind.Bool, false))
                 add(spec("Group", "New page per group", group, "pageBreakBefore", PropertyKind.Bool, false))
                 add(spec("Group", "Repeat header on new page", group, "repeatHeader", PropertyKind.Bool, true))
@@ -273,11 +312,23 @@ internal object ReportPropertySpecs {
             "line" -> {
                 add(spec("Appearance", "Color", item, "color", PropertyKind.Text, "#000000"))
                 add(spec("Appearance", "Thickness (pt)", item, "thickness", PropertyKind.Number, 0.5))
+                add(binding(item, "Color"))
+                add(binding(item, "BorderWidth", "Thickness"))
             }
             "rectangle" -> {
                 add(spec("Appearance", "Fill", item, "fill", PropertyKind.OptionalText))
                 add(spec("Appearance", "Border color", item, "borderColor", PropertyKind.OptionalText, "#000000"))
                 add(spec("Appearance", "Border width (pt)", item, "borderWidth", PropertyKind.Number, 0.5))
+                add(binding(item, "Fill"))
+                add(binding(item, "BorderColor"))
+                add(binding(item, "BorderWidth"))
+            }
+            "image" -> {
+                add(spec("Data", "Source (expression)", item, "source", PropertyKind.OptionalText, expression = ExpressionMode.Expression))
+                add(spec("Data", "Image (base64 / report image name)", item, "data", PropertyKind.OptionalText))
+                add(spec("Layout", "Sizing", item, "sizing", PropertyKind.Choice, "Zoom", listOf("Normal", "Stretch", "Zoom", "Squeeze")))
+                add(spec("Layout", "Horizontal align", item, "align", PropertyKind.Choice, "Center", aligns))
+                add(spec("Layout", "Vertical align", item, "verticalAlign", PropertyKind.Choice, "Middle", verticalAligns))
             }
             "table" -> {
                 add(PropertySpec("Columns (mm)", item, "columns", PropertyKind.Text, category = "Layout",
@@ -320,6 +371,7 @@ internal object ReportPropertySpecs {
                 add(spec("Data", "Max categories", item, "maxCategories", PropertyKind.Number, 30.0))
                 add(spec("Appearance", "Title", item, "title", PropertyKind.OptionalText))
                 add(spec("Appearance", "Value format", item, "format", PropertyKind.OptionalText))
+                add(spec("Appearance", "Label pattern ({A} {S} {V} {VP})", item, "labelPattern", PropertyKind.OptionalText))
                 add(spec("Appearance", "Font size", item, "fontSize", PropertyKind.Number, 7.0))
                 add(spec("Behavior", "Show legend", item, "showLegend", PropertyKind.Bool, true))
                 add(spec("Behavior", "Show values", item, "showValues", PropertyKind.Bool, false))
@@ -352,6 +404,11 @@ internal object ReportPropertySpecs {
                 add(spec("Behavior", "Can grow", item, "canGrow", PropertyKind.Bool, true))
                 add(spec("Behavior", "Can shrink", item, "canShrink", PropertyKind.Bool, false))
                 add(spec("Behavior", "Word wrap", item, "wordWrap", PropertyKind.Bool, true))
+                add(spec("Data", "Null value text", item, "nullValueText", PropertyKind.OptionalText))
+                add(intChoice("Appearance", "Angle", item, "angle", listOf(0, 90, 180, 270)))
+                add(spec("Behavior", "Text trimming", item, "trimming", PropertyKind.Choice, "None", listOf("None", "Ellipsis")))
+                add(spec("Behavior", "Process duplicates", item, "processDuplicates", PropertyKind.Choice, "Leave", listOf("Leave", "Merge", "Suppress", "SuppressAndShrink")))
+                for (key in listOf("Color", "Background", "Bold", "Italic", "FontSize", "Align", "BorderColor", "Style")) add(binding(item, key))
             }
         }
     }

@@ -61,6 +61,7 @@ internal class ToolIcon(private val kind: String) : Icon {
             "table" -> { g2.color = accent; g2.drawRect(1, 2, 14, 12); g2.drawLine(1, 6, 15, 6); g2.drawLine(1, 10, 15, 10); g2.drawLine(6, 2, 6, 14) }
             "matrix" -> { g2.color = accent; g2.drawRect(1, 2, 14, 12); g2.fillRect(1, 2, 14, 4); g2.fillRect(1, 2, 4, 12) }
             "subreport" -> { g2.color = ink; g2.drawRect(1, 1, 10, 12); g2.color = accent; g2.drawRect(5, 5, 10, 10) }
+            "image" -> { g2.color = ink; g2.drawRect(1, 2, 14, 12); g2.color = accent; g2.fillOval(4, 5, 3, 3); g2.drawLine(2, 13, 7, 8); g2.drawLine(7, 8, 10, 11); g2.drawLine(10, 11, 14, 6) }
             "chart" -> { g2.color = accent; g2.fillRect(2, 9, 3, 5); g2.fillRect(7, 4, 3, 10); g2.fillRect(12, 7, 3, 7); g2.color = ink; g2.drawLine(1, 14, 15, 14) }
             "style" -> { g2.color = JBColor(Color(0xEC4899), Color(0xF472B6)); g2.fillOval(3, 3, 10, 10) }
             "field" -> { g2.color = JBColor(Color(0xE5B23A), Color(0xE5B23A)); g2.fillRect(3, 3, 10, 10) }
@@ -176,10 +177,17 @@ internal class FieldListPanel(private val project: Project, private val onAdd: (
         val current = model ?: return
         val name = Messages.showInputDialog(project, "Parameter name (used as ?name in expressions):", "Add Parameter", null)?.trim() ?: return
         if (name.isEmpty()) return
-        val types = arrayOf("String", "Number", "Date", "Boolean")
-        val type = Messages.showEditableChooseDialog("Type of the parameter:", "Add Parameter", null, types, "String", null) ?: return
+        val types = arrayOf("String", "Number", "Date", "Boolean", "Date range", "Number range")
+        val choice = Messages.showEditableChooseDialog("Type of the parameter:", "Add Parameter", null, types, "String", null) ?: return
         val list = current.root["parameters"].mutableArr() ?: arrayListOf<Any?>().also { current.root["parameters"] = it }
-        list.add(linkedMapOf<String, Any?>("name" to name, "type" to type, "caption" to name, "allowNull" to true))
+        // Aralık: değer [başlangıç, bitiş]; ifadede ?ad_Start / ?ad_End. Tarih aralığı varsayılan olarak "bu ay".
+        val range = choice.endsWith(" range")
+        val parameter = linkedMapOf<String, Any?>("name" to name, "type" to choice.removeSuffix(" range"), "caption" to name, "allowNull" to true)
+        if (range) {
+            parameter["range"] = true
+            if (choice == "Date range") parameter["defaultRange"] = "ThisMonth"
+        }
+        list.add(parameter)
         onChanged("Add parameter")
     }
 }

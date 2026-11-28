@@ -68,6 +68,17 @@ internal class ReportExpressionDialog(
             ExpressionItem("Min(x)", "Min()", "Smallest value in scope.", 4),
             ExpressionItem("Max(x)", "Max()", "Largest value in scope.", 4),
             ExpressionItem("RowNumber()", "RowNumber()", "Position of the detail row in its group (from 1). Even rows: RowNumber() % 2 = 0"),
+            ExpressionItem("RunningSum(x[, 'Report'])", "RunningSum()", "Running total from the start of the group ('Group', default) or the report ('Report') up to this row.", 11),
+            ExpressionItem("RunningCount([scope])", "RunningCount()", "Running row count ('Group' or 'Report')."),
+            ExpressionItem("RunningAvg(x[, scope])", "RunningAvg()", "Running average.", 11),
+            ExpressionItem("RunningMin(x[, scope])", "RunningMin()", "Smallest value so far.", 11),
+            ExpressionItem("RunningMax(x[, scope])", "RunningMax()", "Largest value so far.", 11),
+            ExpressionItem("PercentOfTotal(x[, scope])", "PercentOfTotal()", "x divided by the total of the group or report; format with {...:P0}.", 15),
+        ),
+        "Formats" to listOf(
+            ExpressionItem("{expr:format}", ":N2}", "Format one part of a text: Total {Sum([amount]):N2}, {[orderDate]:dd.MM.yyyy}."),
+            ExpressionItem("[field!format]", "!", "Formatted field inside an expression: [orderDate!dd.MM.yyyy] (gives text)."),
+            ExpressionItem("FormatString(pattern, ...)", "FormatString('{0}: {1:N2}', )", "Places values into a .NET pattern with the report's culture.", 28),
         ),
         "Page" to listOf(
             ExpressionItem("PageNumber()", "PageNumber()", "Current page number (page header / footer and text items)."),

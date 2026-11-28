@@ -364,7 +364,7 @@ internal class ReportDesignerPanel(
         shownSelection = key
         properties.show(when {
             item != null -> ReportPropertySpecs.item(item, styleNames())
-            band != null -> ReportPropertySpecs.band(current, band)
+            band != null -> ReportPropertySpecs.band(current, band, styleNames())
             else -> ReportPropertySpecs.report(current, sources.map { it.name })
         })
     }
@@ -450,6 +450,27 @@ internal class ReportDesignerPanel(
                 })
                 group.add(toggle("Show Values", item, "showValues", false))
                 group.add(toggle("Show Legend", item, "showLegend", true))
+            }
+            "image" -> {
+                group.add(action("Load Image…", "Embeds a PNG / JPEG / GIF / BMP file into the item", AllIcons.Actions.MenuOpen) {
+                    val chosen = com.intellij.openapi.fileChooser.FileChooser.chooseFile(
+                        com.intellij.openapi.fileChooser.FileChooserDescriptorFactory.createSingleFileDescriptor()
+                            .withFileFilter { it.extension?.lowercase() in setOf("png", "jpg", "jpeg", "gif", "bmp") },
+                        project, null,
+                    ) ?: return@action
+                    item["data"] = java.util.Base64.getEncoder().encodeToString(chosen.contentsToByteArray())
+                    item.remove("source")
+                    changed("Load image")
+                })
+                group.add(action("Image Source…", "Expression giving the image per row (byte[] field, base64, report image name)", null) {
+                    val source = openExpression(ExpressionMode.Expression, "Image source", item.text("source") ?: "") ?: return@action
+                    if (source.isBlank()) item.remove("source") else item["source"] = source
+                    changed("Image source")
+                })
+                val sizing = DefaultActionGroup("Sizing", true)
+                for (mode in listOf("Normal", "Stretch", "Zoom", "Squeeze"))
+                    sizing.add(action(mode, "$mode sizing", null) { item["sizing"] = mode; changed("Image sizing") })
+                group.add(sizing)
             }
             "subreport" -> group.add(action("Choose Report…", "Picks a report from the project", AllIcons.Actions.Find) {
                 val choice = Messages.showEditableChooseDialog("Report to embed:", "Subreport", null, reportNames.toTypedArray(), item.text("reportName") ?: reportNames.firstOrNull() ?: "", null)

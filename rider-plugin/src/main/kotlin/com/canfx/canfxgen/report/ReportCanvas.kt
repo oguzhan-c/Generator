@@ -375,6 +375,7 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
             "table" -> paintTable(g2, item, r)
             "matrix" -> placeholder(g2, r, "Matrix", matrixSummary(item))
             "chart" -> paintChart(g2, item, r)
+            "image" -> paintImage(g2, item, r)
             "subreport" -> placeholder(g2, r, "Subreport", item.text("reportName")?.takeIf { it.isNotBlank() } ?: if (item["report"] != null) "(inline report)" else "(choose a report)")
             else -> paintText(g2, item, r)
         }
@@ -506,6 +507,49 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
         g2.drawString(item.text("title") ?: "Chart", r.x + JBUI.scale(4), r.y + JBUI.scale(12))
         g2.font = Font(Font.SANS_SERIF, Font.PLAIN, JBUI.scale(9))
         g2.drawString("$category  →  $series", r.x + JBUI.scale(4), r.y + r.height - JBUI.scale(4))
+    }
+
+    /** Görüntü: sabit veri (base64 / data: / raporun görüntüsü) çözülebiliyorsa yerleşimine göre çizilir, değilse yer tutucu. */
+    private fun paintImage(g2: Graphics2D, item: Map<String, Any?>, r: Rectangle) {
+        val source = item.text("source")?.takeIf { it.isNotBlank() }
+        val image = if (source == null) decodedImage(item.text("data")) else null
+        if (image == null) {
+            placeholder(g2, r, "Picture", source ?: if (item.text("data").isNullOrBlank()) "(no image)" else "(unreadable image)")
+            return
+        }
+        val naturalW = image.width * zoom
+        val naturalH = image.height * zoom
+        val fit = minOf(r.width / naturalW, r.height / naturalH)
+        val (w, h) = when (item.text("sizing") ?: "Zoom") {
+            "Stretch" -> r.width.toDouble() to r.height.toDouble()
+            "Normal" -> naturalW to naturalH
+            "Squeeze" -> if (fit < 1) naturalW * fit to naturalH * fit else naturalW to naturalH
+            else -> naturalW * fit to naturalH * fit
+        }
+        val x = when (item.text("align") ?: "Center") { "Left" -> 0.0; "Right" -> r.width - w; else -> (r.width - w) / 2 }
+        val y = when (item.text("verticalAlign") ?: "Middle") { "Top" -> 0.0; "Bottom" -> r.height - h; else -> (r.height - h) / 2 }
+        val clip = g2.clip
+        g2.clipRect(r.x, r.y, r.width, r.height)
+        g2.drawImage(image, (r.x + x).toInt(), (r.y + y).toInt(), maxOf(1, w.toInt()), maxOf(1, h.toInt()), null)
+        g2.clip = clip
+        g2.color = JBColor(Color(0xB9BEC7), Color(0xB9BEC7))
+        g2.drawRect(r.x, r.y, r.width, r.height)
+    }
+
+    private val imageCache = HashMap<String, java.awt.image.BufferedImage?>()
+
+    /** base64, `data:image/...;base64,` ya da raporun `images` sözlüğündeki ad → görüntü (önbellekli). */
+    private fun decodedImage(data: String?): java.awt.image.BufferedImage? {
+        if (data.isNullOrBlank()) return null
+        val named = host.model?.root?.get("images").mutableObj()?.entries?.firstOrNull { it.key.equals(data.trim(), ignoreCase = true) }?.value as? String
+        val text = (named ?: data).trim().let { if (it.startsWith("data:", ignoreCase = true)) it.substringAfter(',') else it }
+        return imageCache.getOrPut(text) {
+            try {
+                javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(java.util.Base64.getMimeDecoder().decode(text)))
+            } catch (e: Exception) {
+                null
+            }
+        }
     }
 
     private fun placeholder(g2: Graphics2D, r: Rectangle, title: String, detail: String) {
@@ -988,7 +1032,7 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
     companion object {
         private const val CLIPBOARD_PREFIX = "canfx-report-items:"
         /** Araç kutusu: tür → görünen ad. */
-        val TOOLS = listOf("text" to "Label", "line" to "Line", "rectangle" to "Shape", "table" to "Table", "matrix" to "Pivot Grid (Matrix)", "subreport" to "Sub-Report", "chart" to "Chart")
+        val TOOLS = listOf("text" to "Label", "line" to "Line", "rectangle" to "Shape", "table" to "Table", "matrix" to "Pivot Grid (Matrix)", "subreport" to "Sub-Report", "chart" to "Chart", "image" to "Picture Box")
 
         /** `{[alan]}` tek başına alan ifadesi. */
         private val BOUND_FIELD = Regex("""\{\[[^\]]+]}""")
