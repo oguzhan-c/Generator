@@ -56,6 +56,7 @@ Hedef sürüm: 0.8.0 (CanFx 0.6.0 ile; önce Core yayınlanmalı).
 - Rider rapor tasarımcısı: **detay raporu** (master-detail): Add Detail Report… (alt kaynak, ana anahtar, alt anahtar), detay raporunun bantları ana detayın altında yüzeyde düzenlenir (başlık, gruplar, detay, altlık, veri yok); Properties → Detail Report (ad, kaynak, anahtarlar, filtre, boşken bas); Insert Band ve Delete Detail Report; validate hataları çift tıklayınca detay raporundaki öğeyi seçer.
 - Rapor tasarımcısı: araç kutusunda arama ve gruplar; yeni öğeler (onay kutusu, sayfa bilgisi, sayfa sonu, barkod, panel, sparkline, gösterge) yüzeyde çizilir ve özellikleri düzenlenir; grafikte yeni türler, seri alanı, sıralama, eksen ve gösterge ayarları; her açıda metin; Word önizleme (--format docx).
 - Rapor tasarımcısı: akıllı hizalama çizgileri (taşırken diğer öğelerin ve bandın kenar / ortalarına oturur; Alt ile kapalı), düzen komutları (aynı boyut, dikey ortalama, eşit / sıfır aralık, ızgaraya hizalama; biçim çubuğunda ve sağ tık Layout menüsünde).
+- Rapor tasarımcısı Property Grid: arama kutusu, açıklama kutusu, varsayılandan farklı değerler kalın, çoklu seçimde ortak özellikler (değer hepsine yazılır).
 
 ### Düzeltildi
 

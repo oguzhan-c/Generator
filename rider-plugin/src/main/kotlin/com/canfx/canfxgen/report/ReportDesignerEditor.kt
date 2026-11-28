@@ -149,6 +149,15 @@ internal class ReportDesignerPanel(
         private set
 
     val canvas = ReportCanvas(this)
+    private val propertySearch = com.intellij.ui.SearchTextField(false)
+    private val propertyDescription = com.intellij.ui.components.JBLabel(" ").apply {
+        border = JBUI.Borders.empty(4, 6)
+        verticalAlignment = javax.swing.SwingConstants.TOP
+        preferredSize = java.awt.Dimension(JBUI.scale(100), JBUI.scale(48))
+    }
+
+    private fun escapeHtml(text: String) = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
     private val properties = PropertyTable({ changed(it) }, { spec, current -> openExpression(spec.expression, spec.label, current) })
     private val objects = ComboBox<ObjectEntry>()
     private val fieldList = FieldListPanel(project, { addFromList(it) }, { changed(it) })
@@ -226,6 +235,20 @@ internal class ReportDesignerPanel(
                 }, BorderLayout.SOUTH)
             }, BorderLayout.NORTH)
             add(JBScrollPane(properties), BorderLayout.CENTER)
+            // Arama ve açıklama (DevExpress Property Grid'deki gibi)
+            add(JPanel(BorderLayout()).apply {
+                add(propertySearch, BorderLayout.NORTH)
+                add(propertyDescription, BorderLayout.CENTER)
+            }, BorderLayout.SOUTH)
+        }
+        propertySearch.addDocumentListener(object : com.intellij.ui.DocumentAdapter() {
+            override fun textChanged(e: javax.swing.event.DocumentEvent) {
+                properties.filter = propertySearch.text
+            }
+        })
+        properties.selectionModel.addListSelectionListener {
+            val spec = properties.selectedSpec
+            propertyDescription.text = if (spec == null) " " else "<html><b>${escapeHtml(spec.label)}</b><br>${escapeHtml(spec.description ?: "JSON: ${spec.key}")}</html>"
         }
         val right = OnePixelSplitter(true, 0.45f).apply {
             firstComponent = dataTabs
@@ -356,13 +379,17 @@ internal class ReportDesignerPanel(
             selecting = false
         }
 
-        val key: Any? = item ?: band?.band ?: current.root
-        if (key === shownSelection) {
+        val many = canvas.selection.size > 1
+        val key: Any? = if (many) canvas.selection.toList() else item ?: band?.band ?: current.root
+        val same = if (many) (shownSelection as? List<*>)?.let { shown -> shown.size == canvas.selection.size && shown.indices.all { shown[it] === canvas.selection[it] } } == true
+        else key === shownSelection
+        if (same) {
             properties.refreshValues()
             return
         }
         shownSelection = key
         properties.show(when {
+            many -> ReportPropertySpecs.multi(canvas.selection.toList(), styleNames())
             item != null -> ReportPropertySpecs.item(item, styleNames())
             band != null -> ReportPropertySpecs.band(current, band, styleNames(), sources.map { it.name })
             else -> ReportPropertySpecs.report(current, sources.map { it.name })

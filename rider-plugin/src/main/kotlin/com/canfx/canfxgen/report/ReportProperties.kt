@@ -37,7 +37,13 @@ internal class PropertySpec(
     val expression: ExpressionMode = ExpressionMode.None,
     /** Biçim dizesi: "…" düğmesi Format String düzenleyicisini açar. */
     val formatEditor: Boolean = false,
-)
+    /** Açıklama (Property Grid'in altındaki kutu); boşsa JSON anahtarı gösterilir. */
+    val description: String? = null,
+) {
+    /** Değer varsayılandan farklı mı (Property Grid'de kalın gösterilir). */
+    val changed: Boolean
+        get() = if (read != null) false else target[key].let { it != null && it != default && !(it is Number && default is Number && it.toDouble() == default.toDouble()) }
+}
 
 /**
  * Property Grid (DevExpress'teki gibi): kategoriler sabit sırayla başlık satırı olarak, altında ad / değer. Değer
@@ -58,6 +64,17 @@ internal class PropertyTable(
             show(specs)
         }
 
+    /** Arama: adında ya da kategorisinde geçenler (büyük/küçük harf duyarsız). */
+    var filter = ""
+        set(value) {
+            field = value
+            show(specs)
+        }
+
+    /** Seçili satırın özelliği (açıklama kutusu için). */
+    val selectedSpec: PropertySpec?
+        get() = rows.getOrNull(selectedRow) as? PropertySpec
+
     private val tableModel = object : AbstractTableModel() {
         override fun getRowCount() = rows.size
         override fun getColumnCount() = 2
@@ -67,7 +84,7 @@ internal class PropertyTable(
         override fun getValueAt(row: Int, column: Int): Any? {
             val spec = rows[row] as? PropertySpec ?: return if (column == 0) rows[row] else ""
             if (column == 0) return spec.label
-            spec.read?.let { return it() }
+            spec.read?.let { val text = it(); return if (spec.kind == PropertyKind.Bool) text.toBoolean() else text }
             val value = spec.target[spec.key] ?: spec.default
             return when (spec.kind) {
                 PropertyKind.Bool -> value as? Boolean ?: false
@@ -118,8 +135,10 @@ internal class PropertyTable(
     fun show(specs: List<PropertySpec>) {
         if (isEditing) cellEditor?.stopCellEditing()
         this.specs = specs
-        rows = if (alphabetical) specs.sortedBy { it.label.lowercase() } else buildList {
-            for ((category, items) in specs.groupBy { it.category }.toSortedMap(compareBy<String>({ CATEGORIES.indexOf(it).let { i -> if (i < 0) 99 else i } }, { it }))) {
+        val needle = filter.trim()
+        val visible = if (needle.isEmpty()) specs else specs.filter { it.label.contains(needle, ignoreCase = true) || it.category.contains(needle, ignoreCase = true) || it.key.contains(needle, ignoreCase = true) }
+        rows = if (alphabetical) visible.sortedBy { it.label.lowercase() } else buildList {
+            for ((category, items) in visible.groupBy { it.category }.toSortedMap(compareBy<String>({ CATEGORIES.indexOf(it).let { i -> if (i < 0) 99 else i } }, { it }))) {
                 add(category)
                 addAll(items)
             }
@@ -148,7 +167,17 @@ internal class PropertyTable(
         return when {
             entry is String -> headerRenderer
             column == 1 && (entry as? PropertySpec)?.kind == PropertyKind.Bool -> BooleanTableCellRenderer()
+            (entry as? PropertySpec)?.changed == true -> changedRenderer
             else -> super.getCellRenderer(row, column)
+        }
+    }
+
+    /** Varsayılandan farklı değer: ad ve değer kalın (DevExpress'teki gibi). */
+    private val changedRenderer = object : DefaultTableCellRenderer() {
+        override fun getTableCellRendererComponent(table: JTable, value: Any?, isSelected: Boolean, hasFocus: Boolean, row: Int, column: Int): Component {
+            super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column)
+            font = font.deriveFont(Font.BOLD)
+            return this
         }
     }
 
@@ -210,6 +239,41 @@ internal class PropertyTable(
 
 /** Seçime göre özellik listeleri (kategorili). */
 internal object ReportPropertySpecs {
+    /**
+     * Çoklu seçim: birincil öğenin özelliklerinden bütün seçili öğelerde (aynı ad ve anahtarla) bulunanlar. Değer hepsinde
+     * aynıysa gösterilir, değilse boş; yazılan değer hepsine uygulanır. Özel okunan / yazılan özellikler (liste, ifade
+     * sözlüğü) dışarıda kalır.
+     */
+    fun multi(items: List<MutableMap<String, Any?>>, styles: List<String> = emptyList()): List<PropertySpec> {
+        if (items.isEmpty()) return emptyList()
+        val lists = items.map { item(it, styles).filter { spec -> spec.read == null && spec.write == null && spec.key != "name" } }
+        return lists.last().filter { spec -> lists.all { list -> list.any { it.key == spec.key && it.label == spec.label } } }.map { spec ->
+            fun valueOf(target: Map<String, Any?>) = target[spec.key] ?: spec.default
+            PropertySpec(
+                spec.label, spec.target, spec.key, spec.kind, spec.default, spec.options, category = spec.category, expression = spec.expression,
+                formatEditor = spec.formatEditor, description = "${spec.description ?: spec.key} (${items.size} items)",
+                read = {
+                    val values = items.map(::valueOf)
+                    if (values.distinct().size == 1) values.first()?.let { if (it is Number) ReportJson.number(it.toDouble()) else it.toString() } ?: "" else ""
+                },
+                write = { text ->
+                    val converted: Any? = when (spec.kind) {
+                        PropertyKind.Bool -> text.toBoolean()
+                        PropertyKind.Number -> text.replace(',', '.').toDoubleOrNull()
+                        PropertyKind.OptionalNumber -> if (text.isEmpty()) null else text.replace(',', '.').toDoubleOrNull()
+                        PropertyKind.OptionalText, PropertyKind.OptionalChoice -> text.ifEmpty { null }
+                        PropertyKind.Text, PropertyKind.Choice -> text
+                    }
+                    if (converted != null || spec.kind != PropertyKind.Number) {
+                        for (target in items) {
+                            if (converted == null) target.remove(spec.key) else target[spec.key] = converted
+                        }
+                    }
+                },
+            )
+        }
+    }
+
     /** Üç durumlu (boş / true / false) mantıksal değer: boşsa öğenin değeri geçerli. */
     private fun triState(target: MutableMap<String, Any?>, label: String, key: String) = PropertySpec(
         label, target, key, PropertyKind.OptionalChoice, options = listOf("true", "false"), category = "Appearance",
