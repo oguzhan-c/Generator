@@ -586,6 +586,26 @@ internal class ReportDesignerPanel(
     private fun currentFields(): List<FieldInfo> =
         sources.firstOrNull { it.name.equals(model?.dataSource, ignoreCase = true) }?.fields.orEmpty()
 
+    /** Report Wizard: raporun içeriği sihirbazın ürettiğiyle değişir (ad korunur; geri alınabilir). */
+    private fun runWizard() {
+        val current = model ?: return
+        if (sources.isEmpty()) {
+            Messages.showInfoMessage(project, "No [ReportSource] types were found in the project.", "Report Wizard")
+            return
+        }
+        val hasContent = current.bands().any { ReportModel.items(it.band).isNotEmpty() }
+        if (hasContent && Messages.showYesNoDialog(project, "Replace the current report layout?", "Report Wizard", null) != Messages.YES) return
+        val dialog = ReportWizardDialog(project, sources, current.dataSource)
+        if (!dialog.showAndGet()) return
+        val choices = dialog.choices ?: return
+        val built = ReportWizardBuilder.build(choices, current.root.text("name"))
+        current.root["schemaVersion"]?.let { built["schemaVersion"] = it }
+        current.root.clear()
+        current.root.putAll(built)
+        canvas.select(null, null)
+        changed("Report Wizard")
+    }
+
     /** Edit Parameters: parametre listesi kopyada düzenlenir, OK ile yazılır. */
     private fun editParameters() {
         val current = model ?: return
@@ -797,6 +817,7 @@ internal class ReportDesignerPanel(
             add(action("Paste", "Pastes into the selected band", AllIcons.Actions.MenuPaste) { canvas.paste() })
             add(Separator.create())
             add(action("Styles…", "Named styles used by items and formatting rules", AllIcons.General.Settings) { editStyles() })
+            add(action("Report Wizard…", "Builds a report from a data source, fields, groups and summaries", AllIcons.Actions.Lightning) { runWizard() })
             add(action("Parameters…", "Report parameters: types, defaults, values and cascading lookups", AllIcons.Nodes.Parameter) { editParameters() })
             add(action("Filter…", "Visual filter editor for the report's rows (FilterExpression)", AllIcons.General.Filter) { editFilter() })
             add(action("Translations…", "Texts of the report in other languages", AllIcons.Actions.Edit) { editTranslations() })
