@@ -196,7 +196,7 @@ internal class ReportDesignerPanel(
             }
         })
         bottomTabs.addTab("Group and Sort", groupSort)
-        bottomTabs.addTab("Errors", JBScrollPane(messageList))
+        bottomTabs.addTab("Design Analyzer", JBScrollPane(messageList))
         val middle = OnePixelSplitter(true, 0.78f).apply {
             firstComponent = surface
             secondComponent = bottomTabs
@@ -620,8 +620,14 @@ internal class ReportDesignerPanel(
                     result.json["valid"] == true -> messages.addElement("✔ No errors")
                     else -> result.json["errors"].arr().mapNotNull { it as? String }.forEach { messages.addElement("✖ $it") }
                 }
+                // Yerleşim uyarıları (çalıştırmadan): çakışma, taşma, boş metin ...
+                model?.let { current -> ReportAnalyzer.analyze(current).forEach { messages.addElement(it) } }
                 val errors = (0 until messages.size()).count { messages.get(it).startsWith("✖") }
-                bottomTabs.setTitleAt(1, if (errors == 0) "Errors" else "Errors ($errors)")
+                val warnings = (0 until messages.size()).count { messages.get(it).startsWith("⚠") }
+                bottomTabs.setTitleAt(1, when {
+                    errors == 0 && warnings == 0 -> "Design Analyzer"
+                    else -> "Design Analyzer (" + listOfNotNull(errors.takeIf { it > 0 }?.let { "$it errors" }, warnings.takeIf { it > 0 }?.let { "$it warnings" }).joinToString(", ") + ")"
+                })
                 if (errors > 0) bottomTabs.selectedIndex = 1
             }, { project.isDisposed })
         }, 600)
