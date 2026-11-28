@@ -105,8 +105,18 @@ internal class FieldListPanel(private val project: Project, private val onAdd: (
         transferHandler = ExportHandler { dragValue() }
     }
     private var model: ReportModel? = null
+    private var source: SourceInfo? = null
+
+    /** Arama: alan, hesaplanmış alan ve parametre adında / başlığında geçenler (büyük/küçük harf duyarsız). */
+    private val search = com.intellij.ui.SearchTextField(false).apply {
+        textEditor.emptyText.text = "Search fields"
+        addDocumentListener(object : com.intellij.ui.DocumentAdapter() {
+            override fun textChanged(e: javax.swing.event.DocumentEvent) = show(model, source)
+        })
+    }
 
     init {
+        add(search, BorderLayout.NORTH)
         add(JBScrollPane(tree), BorderLayout.CENTER)
         tree.addMouseListener(object : MouseAdapter() {
             override fun mouseClicked(e: MouseEvent) {
@@ -134,20 +144,25 @@ internal class FieldListPanel(private val project: Project, private val onAdd: (
 
     fun show(model: ReportModel?, source: SourceInfo?) {
         this.model = model
+        this.source = source
+        val needle = search.text.trim()
+        fun visible(vararg texts: String?) = needle.isEmpty() || texts.any { it?.contains(needle, ignoreCase = true) == true }
         root.removeAllChildren()
         val sourceNode = DefaultMutableTreeNode(TreeEntry(source?.caption ?: source?.name ?: model?.dataSource ?: "(no data source)", source?.name?.takeIf { it != source.caption }, "source"))
-        source?.fields?.forEach { sourceNode.add(DefaultMutableTreeNode(TreeEntry(it.name, it.caption, it.type, "field:${it.name}"))) }
+        source?.fields?.filter { visible(it.name, it.caption) }?.forEach { sourceNode.add(DefaultMutableTreeNode(TreeEntry(it.name, it.caption, it.type, "field:${it.name}"))) }
         root.add(sourceNode)
 
         val calculated = DefaultMutableTreeNode(TreeEntry("Calculated Fields", null, "calculated", target = "calculated"))
-        model?.root?.get("calculatedFields").mutableArr()?.mapNotNull { it.mutableObj() }?.forEach {
+        model?.root?.get("calculatedFields").mutableArr()?.mapNotNull { it.mutableObj() }?.filter { visible(it.text("name"), it.text("expression")) }?.forEach {
             calculated.add(DefaultMutableTreeNode(TreeEntry(it.text("name") ?: "?", it.text("expression"), "calculated", "field:${it.text("name")}")))
         }
         root.add(calculated)
 
         val parameters = DefaultMutableTreeNode(TreeEntry("Parameters", null, "parameter", target = "parameters"))
-        model?.root?.get("parameters").mutableArr()?.mapNotNull { it.mutableObj() }?.forEach {
-            parameters.add(DefaultMutableTreeNode(TreeEntry(it.text("name") ?: "?", it.text("caption") ?: it.text("type"), "parameter", "param:${it.text("name")}")))
+        model?.root?.get("parameters").mutableArr()?.mapNotNull { it.mutableObj() }?.filter { visible(it.text("name"), it.text("caption")) }?.forEach {
+            val name = it.text("name") ?: "?"
+            val detail = (it.text("caption") ?: it.text("type")) + if (it.flag("range")) "  (range: ?${name}_Start, ?${name}_End)" else ""
+            parameters.add(DefaultMutableTreeNode(TreeEntry(name, detail, "parameter", "param:$name")))
         }
         root.add(parameters)
 
