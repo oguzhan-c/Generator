@@ -49,6 +49,7 @@ Hedef sürüm: 0.8.0 (CanFx 0.6.0 ile; önce Core yayınlanmalı).
 - Şablon (Reporting): Persistence'ta `Reports/` (gömülü `.cfxreport`, `AddDocuments`) ve `Fonts/` (`AddFonts`), belge
   önbelleği (`AddDocumentCache`); WebAPI'de rapor işleri (`AddReportJobs`: kuyruklu dışa aktarma, abonelikler).
 - Rider rapor tasarımcısı: CanFx 0.6.0'ın yeni belge özellikleri: özellik ifadeleri (Properties → Expressions: Color, Background, Bold ... satıra göre), bantta tek/çift satır biçimi ve ifadeli arka plan, detayda çok sütun (sayı, genişlik, boşluk, yön), grupta toplamına göre sıralama, ilk N grup ve parametreli yön, metinde NullValueText, açı, üç nokta, art arda aynı değerler; grafikte etiket deseni. Yeni **Picture Box** öğesi (dosyadan yükle, ifadeyle kaynak, yerleşim; yüzeyde görüntü çizilir). Parametre eklerken tarih / sayı aralığı. İfade editöründe yürüyen toplamlar, PercentOfTotal ve biçim yazımları.
+- Rider rapor tasarımcısı: Group and Sort panelinde grupları toplamlarına göre sıralama (`Sum([amount]) desc`) ve ilk N grup sütunları.
 
 ### Düzeltildi
 

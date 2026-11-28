@@ -300,11 +300,11 @@ internal class GroupSortPanel(private val project: Project, private val onChange
     private var rows: List<Row> = emptyList()
 
     private val tableModel = object : AbstractTableModel() {
-        private val columns = arrayOf("", "Expression", "Descending", "Show Header", "Show Footer")
+        private val columns = arrayOf("", "Expression", "Descending", "Show Header", "Show Footer", "Sort Groups By (summary)", "Top N")
         override fun getRowCount() = rows.size
         override fun getColumnCount() = columns.size
         override fun getColumnName(column: Int) = columns[column]
-        override fun getColumnClass(column: Int): Class<*> = if (column >= 2) java.lang.Boolean::class.java else String::class.java
+        override fun getColumnClass(column: Int): Class<*> = if (column in 2..4) java.lang.Boolean::class.java else String::class.java
         override fun isCellEditable(row: Int, column: Int) = column >= 1 && (rows[row].group || column <= 2)
 
         override fun getValueAt(row: Int, column: Int): Any? {
@@ -314,7 +314,9 @@ internal class GroupSortPanel(private val project: Project, private val onChange
                 1 -> r.target.text("expression") ?: ""
                 2 -> r.target.flag("descending")
                 3 -> r.group && r.target["header"] != null
-                else -> r.group && r.target["footer"] != null
+                4 -> r.group && r.target["footer"] != null
+                5 -> if (!r.group) "" else (r.target.text("sortExpression") ?: "") + if (r.target.flag("sortDescending")) " desc" else ""
+                else -> if (!r.group) "" else (r.target["top"] as? Number)?.toInt()?.toString() ?: ""
             }
         }
 
@@ -325,6 +327,23 @@ internal class GroupSortPanel(private val project: Project, private val onChange
                 2 -> r.target["descending"] = value == true
                 3 -> r.target["header"] = if (value == true) linkedMapOf<String, Any?>("height" to 8.0, "items" to arrayListOf<Any?>()) else null
                 4 -> r.target["footer"] = if (value == true) linkedMapOf<String, Any?>("height" to 8.0, "items" to arrayListOf<Any?>()) else null
+                5 -> {
+                    // "Sum([amount]) desc": grupları toplamlarına göre sırala; boş: grup ifadesine göre.
+                    val text = value?.toString()?.trim().orEmpty()
+                    val descending = text.endsWith(" desc", ignoreCase = true)
+                    val expression = if (descending) text.dropLast(5).trim() else text.removeSuffix(" asc").trim()
+                    if (expression.isEmpty()) {
+                        r.target.remove("sortExpression")
+                        r.target.remove("sortDescending")
+                    } else {
+                        r.target["sortExpression"] = expression
+                        r.target["sortDescending"] = descending
+                    }
+                }
+                6 -> {
+                    val top = value?.toString()?.trim()?.toIntOrNull()
+                    if (top == null || top <= 0) r.target.remove("top") else r.target["top"] = top
+                }
             }
             onChanged("Group and sort")
         }
@@ -334,6 +353,8 @@ internal class GroupSortPanel(private val project: Project, private val onChange
         setShowGrid(false)
         columnModel.getColumn(0).preferredWidth = 50
         columnModel.getColumn(1).preferredWidth = 260
+        columnModel.getColumn(5).preferredWidth = 200
+        columnModel.getColumn(6).preferredWidth = 60
     }
 
     init {
