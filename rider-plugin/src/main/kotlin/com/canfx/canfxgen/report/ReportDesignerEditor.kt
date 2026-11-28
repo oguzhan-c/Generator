@@ -364,7 +364,7 @@ internal class ReportDesignerPanel(
         shownSelection = key
         properties.show(when {
             item != null -> ReportPropertySpecs.item(item, styleNames())
-            band != null -> ReportPropertySpecs.band(current, band, styleNames())
+            band != null -> ReportPropertySpecs.band(current, band, styleNames(), sources.map { it.name })
             else -> ReportPropertySpecs.report(current, sources.map { it.name })
         })
     }
@@ -493,6 +493,22 @@ internal class ReportDesignerPanel(
         popup.component.show(canvas, x, y)
     }
 
+    /** Detay raporu: alt kaynak ve ilişki (ana anahtar = alt anahtar) sorulur; boş detay bandıyla eklenir. */
+    private fun addDetailReport() {
+        val current = model ?: return
+        val names = sources.map { it.name }.filterNot { it.equals(current.dataSource, ignoreCase = true) }.toTypedArray()
+        val source = Messages.showEditableChooseDialog("Data source of the related rows:", "Add Detail Report", null, names, names.firstOrNull() ?: "", null)
+            ?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        val parent = Messages.showInputDialog(project, "Key of the master row (expression), e.g. [id]:", "Add Detail Report", null, "[id]", null)
+            ?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        val child = Messages.showInputDialog(project, "Matching key of the related rows, e.g. [orderId]:", "Add Detail Report", null, "", null)
+            ?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        current.addDetailReport(source, parent, child)
+        val slot = "detailReports[${current.existingDetails.size - 1}].detail"
+        canvas.select(slot, null)
+        changed("Add detail report")
+    }
+
     private fun styleNames(): List<String> = model?.root?.get("styles").mutableObj()?.keys?.toList().orEmpty()
 
     /** Styles diyaloğu: adlı biçimler; yeniden adlandırma öğelere ve kurallara da yansır. */
@@ -545,6 +561,14 @@ internal class ReportDesignerPanel(
 
     /** Hata satırındaki yol (ör. "Groups[0].Header.Items[2]: ...") öğeyi seçer. */
     private fun selectFromError(message: String) {
+        // Detay raporunun hatası: "DetailReports[0] → Detail.Items[1]: ..."
+        Regex("""DetailReports\[(\d+)](?:\s*\([^)]*\))?\s*→\s*(ReportHeader|Detail|ReportFooter|NoData|Groups\[\d+]\.(?:Header|Footer))(?:\.Items\[(\d+)])?""").find(message)?.let { detail ->
+            val rest = detail.groupValues[2].replaceFirstChar { it.lowercase() }.replace(".Header", ".header").replace(".Footer", ".footer")
+            val slot = "detailReports[${detail.groupValues[1]}].$rest"
+            val band = model?.band(slot) ?: return
+            canvas.select(slot, detail.groupValues[3].toIntOrNull()?.let { ReportModel.items(band.band).getOrNull(it).mutableObj() })
+            return
+        }
         val match = Regex("""(ReportHeader|PageHeader|Detail|ReportFooter|PageFooter|NoData|Groups\[\d+]\.(?:Header|Footer))(?:\.Items\[(\d+)])?""").find(message) ?: return
         val slot = match.groupValues[1].replaceFirstChar { it.lowercase() }.replace(".Header", ".header").replace(".Footer", ".footer")
         val band = model?.band(slot) ?: return
@@ -705,6 +729,7 @@ internal class ReportDesignerPanel(
             add(action("Validate", "Checks the report with the runtime engine (canfxgen report validate)", AllIcons.Actions.Checked) { scheduleValidate() })
             add(Separator.create())
             add(bands)
+            add(action("Add Detail Report…", "Master-detail: related rows printed under each detail row (DetailReport band)", AllIcons.General.Add) { addDetailReport() })
             add(Separator.create())
             add(action("Zoom In", "Zoom in", AllIcons.General.ZoomIn) { zoom(0.25) })
             add(action("Zoom Out", "Zoom out", AllIcons.General.ZoomOut) { zoom(-0.25) })

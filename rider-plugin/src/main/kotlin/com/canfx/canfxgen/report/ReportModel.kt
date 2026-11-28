@@ -49,6 +49,20 @@ internal class ReportModel(val root: MutableMap<String, Any?>) {
         band("pageHeader", "Page Header", root["pageHeader"], page = true)
         groups.forEachIndexed { i, g -> band("groups[$i].header", "Group Header: ${g.mutableObj()?.text("expression") ?: "?"}", g.mutableObj()?.get("header")) }
         band("detail", "Detail", root["detail"])
+        // Detay raporları (master-detail): ana detayın altında, kendi bantlarıyla.
+        existingDetails.forEachIndexed { i, entry ->
+            val detail = entry.mutableObj() ?: return@forEachIndexed
+            val report = detail["report"].mutableObj() ?: return@forEachIndexed
+            val name = detailName(i)
+            val prefix = "detailReports[$i]"
+            band("$prefix.reportHeader", "$name: Header", report["reportHeader"])
+            val childGroups = report["groups"].mutableArr().orEmpty()
+            childGroups.forEachIndexed { g, group -> band("$prefix.groups[$g].header", "$name: Group Header: ${group.mutableObj()?.text("expression") ?: "?"}", group.mutableObj()?.get("header")) }
+            band("$prefix.detail", "$name: Detail", report["detail"])
+            childGroups.indices.reversed().forEach { g -> band("$prefix.groups[$g].footer", "$name: Group Footer: ${childGroups[g].mutableObj()?.text("expression") ?: "?"}", childGroups[g].mutableObj()?.get("footer")) }
+            band("$prefix.reportFooter", "$name: Footer", report["reportFooter"])
+            band("$prefix.noData", "$name: No Data", report["noData"])
+        }
         groups.indices.reversed().forEach { i -> band("groups[$i].footer", "Group Footer: ${groups[i].mutableObj()?.text("expression") ?: "?"}", groups[i].mutableObj()?.get("footer")) }
         band("reportFooter", "Report Footer", root["reportFooter"])
         band("pageFooter", "Page Footer", root["pageFooter"], page = true)
@@ -57,9 +71,52 @@ internal class ReportModel(val root: MutableMap<String, Any?>) {
 
     fun band(slot: String): BandRef? = bands().firstOrNull { it.slot == slot }
 
+    /** Okumak için (dosyaya boş liste yazılmasın). */
+    val existingDetails: List<Any?>
+        get() = root["detailReports"].mutableArr().orEmpty()
+
+    val detailReports: MutableList<Any?>
+        get() = root["detailReports"].mutableArr() ?: arrayListOf<Any?>().also { root["detailReports"] = it }
+
+    /** Detay raporunun görünen adı: adı, yoksa veri kaynağı. */
+    fun detailName(index: Int): String {
+        val detail = existingDetails.getOrNull(index).mutableObj()
+        val label = detail?.text("name")?.takeIf { it.isNotBlank() } ?: detail?.get("report").mutableObj()?.text("dataSource") ?: "${index + 1}"
+        return "Detail Report $label"
+    }
+
+    /** `detailReports[i]...` yuvasının detay raporu ve kalan yolu (`detail`, `groups[0].header` ...). */
+    fun detailOf(slot: String): Triple<Int, MutableMap<String, Any?>, String>? {
+        val match = Regex("""detailReports\[(\d+)]\.(.+)""").matchEntire(slot) ?: return null
+        val index = match.groupValues[1].toInt()
+        val detail = existingDetails.getOrNull(index).mutableObj() ?: return null
+        return Triple(index, detail, match.groupValues[2])
+    }
+
+    /** Detay raporu ekler: ana satırla ilişki ([parentKey] = [childKey]) ve kaynak; başlıklı bir detay bandıyla. */
+    fun addDetailReport(dataSource: String, parentKey: String, childKey: String) {
+        detailReports.add(linkedMapOf<String, Any?>(
+            "parentKey" to parentKey,
+            "childKey" to childKey,
+            "report" to linkedMapOf<String, Any?>(
+                "dataSource" to dataSource,
+                "detail" to linkedMapOf<String, Any?>("height" to 6.0, "items" to arrayListOf<Any?>()),
+            ),
+        ))
+    }
+
+    fun removeDetailReport(index: Int) {
+        if (index in detailReports.indices) detailReports.removeAt(index)
+        if (detailReports.isEmpty()) root.remove("detailReports")
+    }
+
     /** Bandı ekler (yoksa): yükseklik 10 mm, öğesiz. Grup bantları için [slot] `groups[i].header` / `groups[i].footer`. */
     fun addBand(slot: String) {
         val band = linkedMapOf<String, Any?>("height" to 10.0, "items" to arrayListOf<Any?>())
+        detailOf(slot)?.let { (_, detail, rest) ->
+            ReportModel(detail["report"].mutableObj() ?: return).addBand(rest)
+            return
+        }
         val match = Regex("""groups\[(\d+)]\.(header|footer)""").matchEntire(slot)
         if (match != null) {
             groups.getOrNull(match.groupValues[1].toInt()).mutableObj()?.put(match.groupValues[2], band)
@@ -69,6 +126,10 @@ internal class ReportModel(val root: MutableMap<String, Any?>) {
     }
 
     fun removeBand(slot: String) {
+        detailOf(slot)?.let { (_, detail, rest) ->
+            ReportModel(detail["report"].mutableObj() ?: return).removeBand(rest)
+            return
+        }
         val match = Regex("""groups\[(\d+)]\.(header|footer)""").matchEntire(slot)
         if (match != null) {
             groups.getOrNull(match.groupValues[1].toInt()).mutableObj()?.put(match.groupValues[2], null)

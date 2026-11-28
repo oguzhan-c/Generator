@@ -204,7 +204,7 @@ internal class PropertyTable(
     }
 
     private companion object {
-        val CATEGORIES = listOf("Data", "Appearance", "Layout", "Behavior", "Expressions", "Page", "Group", "Columns", "Misc")
+        val CATEGORIES = listOf("Data", "Appearance", "Layout", "Behavior", "Expressions", "Page", "Detail Report", "Group", "Columns", "Misc")
     }
 }
 
@@ -287,8 +287,12 @@ internal object ReportPropertySpecs {
     }
 
     /** Bant (ve grup bandıysa grubun ayarları). */
-    fun band(model: ReportModel, ref: BandRef, styles: List<String> = emptyList()): List<PropertySpec> = buildList {
+    fun band(model: ReportModel, ref: BandRef, styles: List<String> = emptyList(), sources: List<String> = emptyList()): List<PropertySpec> = buildList {
         val band = ref.band
+        // Detay raporunun bandı: grup ve sütun ayarları alt raporun içinde, ilişki ayarları "Detail Report" kategorisinde.
+        val detail = model.detailOf(ref.slot)
+        val owner = detail?.second?.get("report").mutableObj()?.let { ReportModel(it) } ?: model
+        val slot = detail?.third ?: ref.slot
         add(spec("Layout", "Height (mm)", band, "height", PropertyKind.Number, 10.0))
         add(spec("Behavior", "Can grow", band, "canGrow", PropertyKind.Bool, true))
         add(spec("Behavior", "Can shrink", band, "canShrink", PropertyKind.Bool, false))
@@ -300,7 +304,7 @@ internal object ReportPropertySpecs {
         add(binding(band, "Background", "Background (expression)"))
         add(spec("Appearance", "Odd row style", band, "oddStyle", PropertyKind.OptionalChoice, options = styles))
         add(spec("Appearance", "Even row style", band, "evenStyle", PropertyKind.OptionalChoice, options = styles))
-        if (ref.slot == "detail") {
+        if (slot == "detail") {
             add(PropertySpec("Column count", band, "columnCount", PropertyKind.Number, 1.0, category = "Columns",
                 read = { ((band["columnCount"] as? Number)?.toInt() ?: 1).toString() },
                 write = { text -> text.toIntOrNull()?.let { if (it <= 1) band.remove("columnCount") else band["columnCount"] = it } }))
@@ -312,8 +316,18 @@ internal object ReportPropertySpecs {
             add(spec("Behavior", "Print on first page", band, "printOnFirstPage", PropertyKind.Bool, true))
             add(spec("Behavior", "Print on last page", band, "printOnLastPage", PropertyKind.Bool, true))
         }
-        Regex("""groups\[(\d+)]\..*""").matchEntire(ref.slot)?.let { match ->
-            model.groups.getOrNull(match.groupValues[1].toInt()).mutableObj()?.let { group ->
+        if (detail != null) {
+            val entry = detail.second
+            val report = entry["report"].mutableObj() ?: linkedMapOf<String, Any?>().also { entry["report"] = it }
+            add(spec("Detail Report", "Name", entry, "name", PropertyKind.OptionalText))
+            add(spec("Detail Report", "Data source", report, "dataSource", PropertyKind.OptionalChoice, options = sources))
+            add(spec("Detail Report", "Parent key (expression)", entry, "parentKey", PropertyKind.OptionalText, expression = ExpressionMode.Expression))
+            add(spec("Detail Report", "Child key (child field / expression)", entry, "childKey", PropertyKind.OptionalText))
+            add(spec("Detail Report", "Filter (child expression)", report, "filterExpression", PropertyKind.OptionalText))
+            add(spec("Detail Report", "Print when empty", entry, "printWhenEmpty", PropertyKind.Bool, false))
+        }
+        Regex("""groups\[(\d+)]\..*""").matchEntire(slot)?.let { match ->
+            owner.groups.getOrNull(match.groupValues[1].toInt()).mutableObj()?.let { group ->
                 add(spec("Group", "Group by (expression)", group, "expression", PropertyKind.Text, expression = ExpressionMode.Expression))
                 add(spec("Group", "Descending", group, "descending", PropertyKind.Bool, false))
                 add(spec("Group", "Descending when (expression)", group, "descendingExpression", PropertyKind.OptionalText, expression = ExpressionMode.Expression))

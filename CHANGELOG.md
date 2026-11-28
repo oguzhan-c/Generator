@@ -53,6 +53,7 @@ Hedef sürüm: 0.8.0 (CanFx 0.6.0 ile; önce Core yayınlanmalı).
 - Rider rapor tasarımcısı: Field List'te arama (alan, hesaplanmış alan ve parametre adında / başlığında); aralık parametrelerinde `?ad_Start` / `?ad_End` gösterilir.
 - Rider rapor tasarımcısı: **Format String Editor**: Format özelliklerinde "…" düğmesi; kategori (Number, Currency, Percent, Date, Time, Custom), hazır biçimler ve Türkçe örnek değer.
 - Rider rapor tasarımcısı: **Design Analyzer** (Errors sekmesinin yerine): validate hatalarının yanında yerleşim uyarıları: çakışan öğeler, sayfa / sütun genişliğini ya da bandı aşan öğeler, boş metin, görüntüsüz Picture Box, kategorisiz grafik, raporu seçilmemiş alt rapor, başlık ve altlığı olmayan grup. Çift tıklayınca öğe seçilir.
+- Rider rapor tasarımcısı: **detay raporu** (master-detail): Add Detail Report… (alt kaynak, ana anahtar, alt anahtar), detay raporunun bantları ana detayın altında yüzeyde düzenlenir (başlık, gruplar, detay, altlık, veri yok); Properties → Detail Report (ad, kaynak, anahtarlar, filtre, boşken bas); Insert Band ve Delete Detail Report; validate hataları çift tıklayınca detay raporundaki öğeyi seçer.
 
 ### Düzeltildi
 

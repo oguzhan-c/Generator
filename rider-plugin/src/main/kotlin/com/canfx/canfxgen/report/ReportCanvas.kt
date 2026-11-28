@@ -953,14 +953,25 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
                         ("groups[$i].footer" to "Group Footer: $name").takeIf { group?.get("footer") == null },
                     )
                 }
-            missing.forEach { (slot, label) ->
+            val details = model.existingDetails.indices.flatMap { i ->
+                val report = model.existingDetails[i].mutableObj()?.get("report").mutableObj() ?: return@flatMap emptyList()
+                listOf("reportHeader" to "Header", "detail" to "Detail", "reportFooter" to "Footer", "noData" to "No Data")
+                    .filter { report[it.first] == null }
+                    .map { (key, label) -> "detailReports[$i].$key" to "${model.detailName(i)}: $label" }
+            }
+            (missing + details).forEach { (slot, label) ->
                 insert.add(JMenuItem(label).apply { addActionListener { model.addBand(slot); select(slot, null); host.changed("Insert $label") } })
             }
-            insert.isEnabled = missing.isNotEmpty()
+            insert.isEnabled = missing.isNotEmpty() || details.isNotEmpty()
             menu.add(insert)
             menu.add(JMenuItem("Delete Band").apply {
                 addActionListener { model.removeBand(layout.ref.slot); select(null, null); host.changed("Delete ${layout.ref.label}") }
             })
+            model.detailOf(layout.ref.slot)?.let { (index, _, _) ->
+                menu.add(JMenuItem("Delete ${model.detailName(index)}").apply {
+                    addActionListener { model.removeDetailReport(index); select(null, null); host.changed("Delete detail report") }
+                })
+            }
         }
         menu.add(JMenuItem(if (layout.ref.slot in collapsed) "Expand Band" else "Collapse Band").apply { addActionListener { toggleCollapsed(layout.ref.slot) } })
         menu.show(this, e.x, e.y)

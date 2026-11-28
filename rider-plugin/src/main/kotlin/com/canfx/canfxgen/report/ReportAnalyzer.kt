@@ -17,7 +17,7 @@ internal object ReportAnalyzer {
             val owner = owner(ref.slot)
             val height = band.num("height", 10.0)
             val columns = (band["columnCount"] as? Number)?.toInt() ?: 1
-            val width = if (ref.slot == "detail" && columns > 1) {
+            val width = if (ref.slot.substringAfterLast("].", ref.slot) == "detail" && columns > 1) {
                 (band["columnWidth"] as? Number)?.toDouble()?.takeIf { it > 0 } ?: ((content - band.num("columnSpacing") * (columns - 1)) / columns)
             } else {
                 content
@@ -66,8 +66,10 @@ internal object ReportAnalyzer {
     }
 
     /** `groups[0].header` → `Groups[0].Header` (motorun ve validate'in adları). */
-    private fun owner(slot: String): String =
-        slot.replaceFirstChar { it.uppercase() }.replace(".header", ".Header").replace(".footer", ".Footer")
+    private fun owner(slot: String): String {
+        Regex("""detailReports\[(\d+)]\.(.+)""").matchEntire(slot)?.let { return "DetailReports[${it.groupValues[1]}] → ${owner(it.groupValues[2])}" }
+        return slot.replaceFirstChar { it.uppercase() }.replace(".header", ".Header").replace(".footer", ".Footer")
+    }
 
     private fun fmt(value: Double) = ReportJson.number(mm(value))
 }
