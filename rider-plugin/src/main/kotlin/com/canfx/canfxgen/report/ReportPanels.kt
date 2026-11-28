@@ -511,7 +511,11 @@ internal class FormatBar(private val canvas: ReportCanvas, private val onChanged
         for ((label, kind, tip) in listOf(
             Triple("⇤", AlignKind.Lefts, "Align lefts"), Triple("↔", AlignKind.Centers, "Align centers"), Triple("⇥", AlignKind.Rights, "Align rights"),
             Triple("⤒", AlignKind.Tops, "Align tops"), Triple("↕", AlignKind.Middles, "Align middles"), Triple("⤓", AlignKind.Bottoms, "Align bottoms"),
-            Triple("W=", AlignKind.SameWidth, "Make same width"), Triple("H=", AlignKind.SameHeight, "Make same height"), Triple("◫", AlignKind.CenterInBand, "Center horizontally in band"),
+            Triple("W=", AlignKind.SameWidth, "Make same width"), Triple("H=", AlignKind.SameHeight, "Make same height"), Triple("▣", AlignKind.SameSize, "Make same size"),
+            Triple("◫", AlignKind.CenterInBand, "Center horizontally in band"), Triple("⊟", AlignKind.CenterVerticallyInBand, "Center vertically in band"),
+            Triple("|↔|", AlignKind.SpaceAcross, "Make horizontal spacing equal"), Triple("↕=", AlignKind.SpaceDown, "Make vertical spacing equal"),
+            Triple("→|", AlignKind.RemoveHorizontalSpace, "Remove horizontal spacing"), Triple("↓_", AlignKind.RemoveVerticalSpace, "Remove vertical spacing"),
+            Triple("#", AlignKind.AlignToGrid, "Align to grid"),
         )) add(JButton(label).tip(tip).apply { addActionListener { canvas.align(kind) } })
 
         size.addActionListener { if (!updating) apply("Font size") { it["fontSize"] = size.selectedItem?.toString()?.replace(',', '.')?.toDoubleOrNull() } }

@@ -54,7 +54,10 @@ internal interface ReportCanvasHost {
 }
 
 /** Hizalama işlemleri (çoklu seçim; ilk seçilen öğe ölçüt). */
-internal enum class AlignKind { Lefts, Centers, Rights, Tops, Middles, Bottoms, SameWidth, SameHeight, SameSize, CenterInBand }
+internal enum class AlignKind {
+    Lefts, Centers, Rights, Tops, Middles, Bottoms, SameWidth, SameHeight, SameSize, CenterInBand, CenterVerticallyInBand,
+    SpaceAcross, SpaceDown, RemoveHorizontalSpace, RemoveVerticalSpace, AlignToGrid,
+}
 
 /**
  * Raporun bantları ve öğeleri (DevExpress tasarımcısındaki yüzey gibi): üstte ve solda mm cetveli, her bandın üstünde
@@ -100,6 +103,10 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
     private var originals: Map<MutableMap<String, Any?>, DoubleArray> = emptyMap()
     private var bandOriginal = 0.0
     private var dragged = false
+
+    /** Taşırken akıllı hizalama çizgileri (mm; DevExpress'teki Snap Lines): dikey x'ler ve yatay y'ler. */
+    private var guidesX: List<Double> = emptyList()
+    private var guidesY: List<Double> = emptyList()
 
     init {
         background = JBColor(Color(0xE4E6EB), Color(0x2B2D30))
@@ -222,7 +229,10 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
                 paintItem(g2, item, layout)
             g2.clip = clip
 
-            if (layout.ref.slot == selectedSlot) selection.forEach { paintSelection(g2, it, layout, primary = it === selectedItem) }
+            if (layout.ref.slot == selectedSlot) {
+                selection.forEach { paintSelection(g2, it, layout, primary = it === selectedItem) }
+                if (mode == Mode.Move && dragged) paintGuides(g2, layout, width)
+            }
         }
 
         if (mode == Mode.Marquee && dragged) {
@@ -879,9 +889,17 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
         val dx = toMm(e.x - dragStart.x)
         val dy = toMm(e.y - dragStart.y)
         when (mode) {
-            Mode.Move -> originals.forEach { (item, o) ->
-                item["x"] = snap(o[0] + dx, e).coerceIn(0.0, maxOf(0.0, model.contentWidth - o[2]))
-                item["y"] = snap(o[1] + dy, e).coerceAtLeast(0.0)
+            Mode.Move -> {
+                originals.forEach { (item, o) ->
+                    item["x"] = snap(o[0] + dx, e).coerceIn(0.0, maxOf(0.0, model.contentWidth - o[2]))
+                    item["y"] = snap(o[1] + dy, e).coerceAtLeast(0.0)
+                }
+                if (e.isAltDown) {
+                    guidesX = emptyList()
+                    guidesY = emptyList()
+                } else {
+                    smartSnap(model)
+                }
             }
             Mode.Resize -> originals.forEach { (item, o) ->
                 item["width"] = snap(o[2] + dx, e).coerceIn(1.0, maxOf(1.0, model.contentWidth - o[0]))
@@ -919,6 +937,8 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
         }
         mode = Mode.None
         dragged = false
+        guidesX = emptyList()
+        guidesY = emptyList()
         repaint()
         if (e.isPopupTrigger) layoutAt(e.point)?.let { popup(e, it) }
     }
@@ -1050,15 +1070,67 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
         afterSelection()
     }
 
+    /**
+     * Akıllı hizalama: seçimin kenarları / ortası, banttaki diğer öğelerin kenarlarına / ortalarına ya da bandın kenarlarına
+     * birkaç piksel yakınsa oraya oturur; eşleşen çizgiler [paintGuides] ile gösterilir (Alt: kapalı).
+     */
+    private fun smartSnap(model: ReportModel) {
+        val band = selectedSlot?.let { model.band(it) }?.band ?: return
+        val moving = selection.toList()
+        if (moving.isEmpty()) return
+        val others = ReportModel.items(band).mapNotNull { it.mutableObj() }.filter { o -> moving.none { it === o } }
+        val tolerance = toMm(JBUI.scale(5))
+        fun w(i: Map<String, Any?>) = i.num("width", 30.0)
+        fun h(i: Map<String, Any?>) = i.num("height", 6.0)
+        val xs = others.flatMap { listOf(it.num("x"), it.num("x") + w(it) / 2, it.num("x") + w(it)) } + listOf(0.0, model.contentWidth / 2, model.contentWidth)
+        val ys = others.flatMap { listOf(it.num("y"), it.num("y") + h(it) / 2, it.num("y") + h(it)) } + listOf(0.0, band.num("height", 10.0))
+
+        /** Kenarlardan (sol, orta, sağ) en yakın aday: (kaydırma, çizgi) ya da yok. */
+        fun best(edges: List<Double>, candidates: List<Double>): Pair<Double, Double>? =
+            edges.flatMap { edge -> candidates.map { c -> (c - edge) to c } }.filter { Math.abs(it.first) <= tolerance }.minByOrNull { Math.abs(it.first) }
+
+        val left = moving.minOf { it.num("x") }
+        val right = moving.maxOf { it.num("x") + w(it) }
+        val top = moving.minOf { it.num("y") }
+        val bottom = moving.maxOf { it.num("y") + h(it) }
+        val bx = best(listOf(left, (left + right) / 2, right), xs)
+        val by = best(listOf(top, (top + bottom) / 2, bottom), ys)
+        bx?.let { (shift, _) -> moving.forEach { it["x"] = mm((it.num("x") + shift).coerceIn(0.0, maxOf(0.0, model.contentWidth - w(it)))) } }
+        by?.let { (shift, _) -> moving.forEach { it["y"] = mm((it.num("y") + shift).coerceAtLeast(0.0)) } }
+
+        // Oturduktan sonra çakışan bütün çizgiler (birden çok kenar aynı anda eşleşebilir).
+        val nl = moving.minOf { it.num("x") }
+        val nr = moving.maxOf { it.num("x") + w(it) }
+        val nt = moving.minOf { it.num("y") }
+        val nb = moving.maxOf { it.num("y") + h(it) }
+        guidesX = if (bx == null) emptyList() else xs.filter { c -> listOf(nl, (nl + nr) / 2, nr).any { Math.abs(it - c) < 0.05 } }.distinct()
+        guidesY = if (by == null) emptyList() else ys.filter { c -> listOf(nt, (nt + nb) / 2, nb).any { Math.abs(it - c) < 0.05 } }.distinct()
+    }
+
+    private fun paintGuides(g2: Graphics2D, layout: BandLayout, width: Int) {
+        if (guidesX.isEmpty() && guidesY.isEmpty()) return
+        g2.color = JBColor(Color(0xD946EF), Color(0xE879F9))
+        g2.stroke = BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, floatArrayOf(4f, 2f), 0f)
+        for (x in guidesX) g2.drawLine(left + px(x), layout.top, left + px(x), layout.top + layout.height)
+        for (y in guidesY) g2.drawLine(left, layout.top + px(y), left + width, layout.top + px(y))
+        g2.stroke = BasicStroke(1f)
+    }
+
     /** Hizalama (birincil öğe ölçüt: DevExpress'te olduğu gibi son seçilen). */
     fun align(kind: AlignKind) {
         val model = host.model ?: return
         val anchor = selectedItem ?: return
         val others = selection.filter { it !== anchor }
-        if (others.isEmpty() && kind != AlignKind.CenterInBand) return
         fun w(i: Map<String, Any?>) = i.num("width", 30.0)
         fun h(i: Map<String, Any?>) = i.num("height", 6.0)
-        val targets = if (kind == AlignKind.CenterInBand) selection else others
+        val single = kind in setOf(AlignKind.CenterInBand, AlignKind.CenterVerticallyInBand, AlignKind.AlignToGrid)
+        if (others.isEmpty() && !single) return
+        if (kind in setOf(AlignKind.SpaceAcross, AlignKind.SpaceDown, AlignKind.RemoveHorizontalSpace, AlignKind.RemoveVerticalSpace)) {
+            spacing(kind)
+            return
+        }
+        val bandHeight = selectedSlot?.let { model.band(it) }?.band?.num("height", 10.0) ?: 0.0
+        val targets = if (single) selection else others
         for (item in targets) {
             when (kind) {
                 AlignKind.Lefts -> item["x"] = anchor.num("x")
@@ -1071,9 +1143,38 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
                 AlignKind.SameHeight -> item["height"] = h(anchor)
                 AlignKind.SameSize -> { item["width"] = w(anchor); item["height"] = h(anchor) }
                 AlignKind.CenterInBand -> item["x"] = mm((model.contentWidth - w(item)) / 2)
+                AlignKind.CenterVerticallyInBand -> item["y"] = mm(((bandHeight - h(item)) / 2).coerceAtLeast(0.0))
+                AlignKind.AlignToGrid -> {
+                    item["x"] = Math.round(item.num("x")).toDouble()
+                    item["y"] = Math.round(item.num("y")).toDouble()
+                }
+                else -> Unit
             }
         }
         host.changed("Align ${kind.name}")
+        afterSelection()
+    }
+
+    /**
+     * Aralık komutları (DevExpress'teki Horizontal / Vertical Spacing): eşit aralık (uçlar yerinde) ya da aralığı kaldır
+     * (ilk öğeden başlayıp yan yana / alt alta). En az iki öğe.
+     */
+    private fun spacing(kind: AlignKind) {
+        if (selection.size < 2) return
+        val horizontal = kind == AlignKind.SpaceAcross || kind == AlignKind.RemoveHorizontalSpace
+        val position = if (horizontal) "x" else "y"
+        val size = if (horizontal) "width" else "height"
+        val sorted = selection.sortedBy { it.num(position) }
+        val total = sorted.sumOf { it.num(size, if (horizontal) 30.0 else 6.0) }
+        val start = sorted.first().num(position)
+        val end = sorted.last().num(position) + sorted.last().num(size, if (horizontal) 30.0 else 6.0)
+        val gap = if (kind == AlignKind.SpaceAcross || kind == AlignKind.SpaceDown) ((end - start - total) / (sorted.size - 1)).coerceAtLeast(0.0) else 0.0
+        var cursor = start
+        for (item in sorted) {
+            item[position] = mm(cursor)
+            cursor += item.num(size, if (horizontal) 30.0 else 6.0) + gap
+        }
+        host.changed("Spacing ${kind.name}")
         afterSelection()
     }
 
@@ -1110,6 +1211,17 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
         if (selection.isNotEmpty()) {
             menu.addSeparator()
             menu.add(JMenuItem("Duplicate").apply { addActionListener { duplicateSelected() } })
+            menu.add(JMenu("Layout").apply {
+                for ((label, kind) in listOf(
+                    "Align Lefts" to AlignKind.Lefts, "Align Centers" to AlignKind.Centers, "Align Rights" to AlignKind.Rights,
+                    "Align Tops" to AlignKind.Tops, "Align Middles" to AlignKind.Middles, "Align Bottoms" to AlignKind.Bottoms,
+                    "Make Same Width" to AlignKind.SameWidth, "Make Same Height" to AlignKind.SameHeight, "Make Same Size" to AlignKind.SameSize,
+                    "Center Horizontally" to AlignKind.CenterInBand, "Center Vertically" to AlignKind.CenterVerticallyInBand,
+                    "Make Horizontal Spacing Equal" to AlignKind.SpaceAcross, "Make Vertical Spacing Equal" to AlignKind.SpaceDown,
+                    "Remove Horizontal Spacing" to AlignKind.RemoveHorizontalSpace, "Remove Vertical Spacing" to AlignKind.RemoveVerticalSpace,
+                    "Align to Grid" to AlignKind.AlignToGrid,
+                )) add(JMenuItem(label).apply { addActionListener { align(kind) } })
+            })
             menu.add(JMenuItem("Bring to Front").apply { addActionListener { order(front = true) } })
             menu.add(JMenuItem("Send to Back").apply { addActionListener { order(front = false) } })
             menu.add(JMenuItem("Delete").apply { addActionListener { deleteSelected() } })
