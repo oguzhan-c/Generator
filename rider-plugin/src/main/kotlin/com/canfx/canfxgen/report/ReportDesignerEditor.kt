@@ -538,6 +538,27 @@ internal class ReportDesignerPanel(
 
     private fun styleNames(): List<String> = model?.root?.get("styles").mutableObj()?.keys?.toList().orEmpty()
 
+    private fun currentFields(): List<FieldInfo> =
+        sources.firstOrNull { it.name.equals(model?.dataSource, ignoreCase = true) }?.fields.orEmpty()
+
+    /** Edit Parameters: parametre listesi kopyada düzenlenir, OK ile yazılır. */
+    private fun editParameters() {
+        val current = model ?: return
+        val dialog = ReportParametersDialog(project, current.root["parameters"].mutableArr().orEmpty(), currentFields().map { it.name }, sources.map { it.name })
+        if (!dialog.showAndGet()) return
+        if (dialog.result.isEmpty()) current.root.remove("parameters") else current.root["parameters"] = ArrayList<Any?>(dialog.result)
+        changed("Parameters")
+    }
+
+    /** Filter Editor: raporun satır süzgeci (filterExpression). */
+    private fun editFilter() {
+        val current = model ?: return
+        val dialog = ReportFilterDialog(project, currentFields(), current.root.text("filterExpression") ?: "")
+        if (!dialog.showAndGet()) return
+        if (dialog.result.isEmpty()) current.root.remove("filterExpression") else current.root["filterExpression"] = dialog.result
+        changed("Filter")
+    }
+
     /** Styles diyaloğu: adlı biçimler; yeniden adlandırma öğelere ve kurallara da yansır. */
     private fun editStyles() {
         val current = model ?: return
@@ -731,6 +752,8 @@ internal class ReportDesignerPanel(
             add(action("Paste", "Pastes into the selected band", AllIcons.Actions.MenuPaste) { canvas.paste() })
             add(Separator.create())
             add(action("Styles…", "Named styles used by items and formatting rules", AllIcons.General.Settings) { editStyles() })
+            add(action("Parameters…", "Report parameters: types, defaults, values and cascading lookups", AllIcons.Nodes.Parameter) { editParameters() })
+            add(action("Filter…", "Visual filter editor for the report's rows (FilterExpression)", AllIcons.General.Filter) { editFilter() })
             add(action("Translations…", "Texts of the report in other languages", AllIcons.Actions.Edit) { editTranslations() })
             add(Separator.create())
             add(action("Preview", "Renders the report with fake data (canfxgen report preview)", AllIcons.Actions.Preview) { runPreview(pdf = false) })

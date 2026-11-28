@@ -233,7 +233,7 @@ internal class PropertyTable(
     }
 
     private companion object {
-        val CATEGORIES = listOf("Data", "Appearance", "Axes", "Layout", "Behavior", "Expressions", "Page", "Detail Report", "Group", "Columns", "Misc")
+        val CATEGORIES = listOf("Data", "Values", "Values from data source", "Appearance", "Axes", "Layout", "Behavior", "Expressions", "Page", "Detail Report", "Group", "Columns", "Misc")
     }
 }
 
@@ -282,6 +282,56 @@ internal object ReportPropertySpecs {
     )
 
     /** Adlı biçimin (styles) değerleri: boş bırakılan öğenin ya da varsayılanın değerini kullanır. */
+    /** Parametre (Edit Parameters diyaloğu): tip, başlık, varsayılan, çok değer, seçenekler ve kaynaktan seçenekler (lookup). */
+    fun parameter(parameter: MutableMap<String, Any?>, fields: List<String>, sources: List<String>): List<PropertySpec> {
+        fun lookup(): MutableMap<String, Any?> = parameter["lookup"].mutableObj() ?: linkedMapOf<String, Any?>().also { parameter["lookup"] = it }
+        fun lookupSpec(label: String, key: String, kind: PropertyKind, options: List<String> = emptyList(), expression: ExpressionMode = ExpressionMode.None) = PropertySpec(
+            label, parameter, "lookup", kind, options = options, category = "Values from data source", expression = expression,
+            read = { parameter["lookup"].mutableObj()?.text(key) ?: "" },
+            write = { text ->
+                if (text.isEmpty()) parameter["lookup"].mutableObj()?.remove(key) else lookup()[key] = text
+                // Değer alanı yoksa lookup anlamsız: kaldırılır.
+                if (parameter["lookup"].mutableObj()?.text("valueField").isNullOrBlank()) parameter.remove("lookup")
+            },
+        )
+        return listOf(
+            spec("Data", "Name", parameter, "name", PropertyKind.Text),
+            spec("Data", "Type", parameter, "type", PropertyKind.Choice, "String", listOf("String", "Number", "Date", "Boolean")),
+            spec("Data", "Default value", parameter, "defaultValue", PropertyKind.OptionalText),
+            spec("Data", "Default (expression)", parameter, "defaultExpression", PropertyKind.OptionalText, expression = ExpressionMode.Expression),
+            spec("Data", "Date range", parameter, "range", PropertyKind.Bool, false),
+            spec("Data", "Default range", parameter, "defaultRange", PropertyKind.OptionalChoice, options = listOf(
+                "Today", "Yesterday", "ThisWeek", "LastWeek", "ThisMonth", "LastMonth", "ThisQuarter", "LastQuarter", "ThisYear", "LastYear",
+                "Last7Days", "Last30Days", "MonthToDate", "YearToDate")),
+            spec("Appearance", "Caption", parameter, "caption", PropertyKind.OptionalText),
+            spec("Appearance", "Description", parameter, "description", PropertyKind.OptionalText),
+            spec("Behavior", "Multi-value", parameter, "multiValue", PropertyKind.Bool, false),
+            spec("Behavior", "Allow null", parameter, "allowNull", PropertyKind.Bool, false),
+            spec("Behavior", "Hidden", parameter, "hidden", PropertyKind.Bool, false),
+            spec("Behavior", "Validate values", parameter, "validateValues", PropertyKind.Bool, true),
+            PropertySpec("Max values", parameter, "maxValues", PropertyKind.OptionalNumber, category = "Behavior",
+                read = { (parameter["maxValues"] as? Number)?.toInt()?.toString() ?: "" },
+                write = { text -> val n = text.toIntOrNull(); if (n == null) parameter.remove("maxValues") else parameter["maxValues"] = n }),
+            PropertySpec("Static values (value=Label; …)", parameter, "options", PropertyKind.Text, category = "Values",
+                read = {
+                    parameter["options"].mutableArr().orEmpty().mapNotNull { it.mutableObj() }
+                        .joinToString("; ") { o -> "${o["value"] ?: ""}" + (o.text("label")?.let { "=$it" } ?: "") }
+                },
+                write = { text ->
+                    val options = text.split(';').map { it.trim() }.filter { it.isNotEmpty() }.map { part ->
+                        linkedMapOf<String, Any?>("value" to part.substringBefore('=').trim()).apply {
+                            part.substringAfter('=', "").trim().takeIf { it.isNotEmpty() }?.let { put("label", it) }
+                        }
+                    }
+                    if (options.isEmpty()) parameter.remove("options") else parameter["options"] = ArrayList<Any?>(options)
+                }),
+            lookupSpec("Value field", "valueField", PropertyKind.OptionalChoice, fields),
+            lookupSpec("Label field", "labelField", PropertyKind.OptionalChoice, fields),
+            lookupSpec("Data source (empty: report's)", "dataSource", PropertyKind.OptionalChoice, sources),
+            lookupSpec("Filter (cascading: ?other)", "filterExpression", PropertyKind.OptionalText, expression = ExpressionMode.Expression),
+        )
+    }
+
     fun style(style: MutableMap<String, Any?>): List<PropertySpec> = listOf(
         spec("Appearance", "Font size (pt)", style, "fontSize", PropertyKind.OptionalNumber),
         triState(style, "Bold", "bold"),

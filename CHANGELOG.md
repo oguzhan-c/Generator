@@ -57,6 +57,7 @@ Hedef sürüm: 0.8.0 (CanFx 0.6.0 ile; önce Core yayınlanmalı).
 - Rapor tasarımcısı: araç kutusunda arama ve gruplar; yeni öğeler (onay kutusu, sayfa bilgisi, sayfa sonu, barkod, panel, sparkline, gösterge) yüzeyde çizilir ve özellikleri düzenlenir; grafikte yeni türler, seri alanı, sıralama, eksen ve gösterge ayarları; her açıda metin; Word önizleme (--format docx).
 - Rapor tasarımcısı: akıllı hizalama çizgileri (taşırken diğer öğelerin ve bandın kenar / ortalarına oturur; Alt ile kapalı), düzen komutları (aynı boyut, dikey ortalama, eşit / sıfır aralık, ızgaraya hizalama; biçim çubuğunda ve sağ tık Layout menüsünde).
 - Rapor tasarımcısı Property Grid: arama kutusu, açıklama kutusu, varsayılandan farklı değerler kalın, çoklu seçimde ortak özellikler (değer hepsine yazılır).
+- Rapor tasarımcısı: Parameters… diyaloğu (tip, varsayılan değer / ifade / tarih aralığı, çok değer, sabit değerler, kaynaktan değerler ve kademeli filtre) ve görsel Filter Editor (alan, işlem, değer satırları; hepsi / herhangi biri; düzenlenebilir ifade önizlemesi).
 
 ### Düzeltildi
 
