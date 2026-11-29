@@ -161,7 +161,14 @@ internal class ReportDesignerPanel(
     private val properties = PropertyTable({ changed(it) }, { spec, current -> openExpression(spec.expression, spec.label, current) })
     private val objects = ComboBox<ObjectEntry>()
     private val fieldList = FieldListPanel(project, { addFromList(it) }, { changed(it) })
-    private val explorer = ReportExplorerPanel({ slot, item -> if (!selecting) canvas.select(slot, item) }, { editStyles() })
+    private val explorer = ReportExplorerPanel({ slot, item -> if (!selecting) canvas.select(slot, item) }) { node ->
+        when (node) {
+            "style" -> editStyles()
+            "parameter" -> editParameters()
+            "filter" -> editFilter()
+            "bands" -> editBands()
+        }
+    }
     private val groupSort = GroupSortPanel(project) { changed(it) }
     private val formatBar = FormatBar(canvas) { changed(it) }
     private val messages = DefaultListModel<String>()
@@ -615,6 +622,16 @@ internal class ReportDesignerPanel(
         changed("Parameters")
     }
 
+    /** Edit and Reorder Bands: sabit bantlar, grup ve detay raporu sırası. */
+    private fun editBands() {
+        val current = model ?: return
+        val dialog = ReportBandsDialog(project, current)
+        if (!dialog.showAndGet()) return
+        dialog.apply()
+        canvas.select(null, null)
+        changed("Edit and reorder bands")
+    }
+
     /** Filter Editor: raporun satır süzgeci (filterExpression). */
     private fun editFilter() {
         val current = model ?: return
@@ -829,6 +846,7 @@ internal class ReportDesignerPanel(
             add(action("Validate", "Checks the report with the runtime engine (canfxgen report validate)", AllIcons.Actions.Checked) { scheduleValidate() })
             add(Separator.create())
             add(bands)
+            add(action("Edit and Reorder Bands…", "Turns bands on and off, reorders groups and detail reports", AllIcons.Actions.MoveUp) { editBands() })
             add(action("Add Detail Report…", "Master-detail: related rows printed under each detail row (DetailReport band)", AllIcons.General.Add) { addDetailReport() })
             add(Separator.create())
             add(action("Zoom In", "Zoom in", AllIcons.General.ZoomIn) { zoom(0.25) })

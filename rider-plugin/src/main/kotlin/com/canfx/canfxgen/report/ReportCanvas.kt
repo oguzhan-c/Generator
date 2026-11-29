@@ -116,6 +116,10 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
             override fun mouseDragged(e: MouseEvent) = drag(e)
             override fun mouseReleased(e: MouseEvent) = release(e)
             override fun mouseMoved(e: MouseEvent) = hover(e)
+            override fun mouseExited(e: MouseEvent) {
+                pointer = null
+                publishStatus()
+            }
             override fun mouseClicked(e: MouseEvent) {
                 if (e.clickCount == 2 && e.button == MouseEvent.BUTTON1) selectedItem?.takeIf { it.text("type") == "text" }?.let(host::editText)
             }
@@ -959,6 +963,13 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
 
     private fun hover(e: MouseEvent) {
         val layout = layoutAt(e.point)
+        // Durum çubuğu: seçimin yanında imlecin bant içindeki yeri (mm).
+        pointer = if (layout != null && e.y >= layout.top && e.x >= left) {
+            "${layout.ref.label}  ${ReportJson.number(mm(toMm(e.x - left)))}, ${ReportJson.number(mm(toMm(e.y - layout.top)))} mm"
+        } else {
+            null
+        }
+        publishStatus()
         val primary = selectedItem?.takeIf { layout?.ref?.slot == selectedSlot }
         cursor = when {
             layout == null -> Cursor.getDefaultCursor()
@@ -970,10 +981,16 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
         }
     }
 
+    /** Seçimin durum metni ve imlecin yeri. */
+    private var statusText = "Report"
+    private var pointer: String? = null
+
+    private fun publishStatus() = host.status(pointer?.let { "$statusText      ⌖ $it" } ?: statusText)
+
     private fun updateStatus() {
         val band = selectedSlot?.let { host.model?.band(it) }
         val item = selectedItem
-        host.status(when {
+        statusText = (when {
             item != null -> {
                 val name = item.text("name") ?: (item.text("type") ?: "text")
                 val many = if (selection.size > 1) "  (${selection.size} selected)" else ""
@@ -982,6 +999,7 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
             band != null -> "${band.label}   height ${ReportJson.number(band.band.num("height", 10.0))} mm"
             else -> "Report"
         })
+        publishStatus()
     }
 
     // ============================================================ öğe işlemleri

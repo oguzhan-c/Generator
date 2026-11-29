@@ -81,6 +81,11 @@ internal class ToolIcon(private val kind: String) : Icon {
             "calculated" -> { g2.color = JBColor(Color(0x10B981), Color(0x10B981)); g2.font = Font(Font.SERIF, Font.ITALIC, 12); g2.drawString("fx", 2, 12) }
             "band" -> { g2.color = ink; g2.drawRect(1, 4, 14, 8); g2.drawLine(1, 7, 15, 7) }
             "report" -> { g2.color = ink; g2.drawRect(3, 1, 10, 14); g2.drawLine(5, 5, 11, 5); g2.drawLine(5, 8, 11, 8); g2.drawLine(5, 11, 9, 11) }
+            "rule" -> { g2.color = JBColor(Color(0xF59E0B), Color(0xF59E0B)); g2.drawLine(3, 13, 8, 3); g2.drawLine(8, 3, 13, 13); g2.drawLine(5, 9, 11, 9) }
+            "shape" -> { g2.color = ink; g2.drawOval(2, 3, 12, 10) }
+            "comb" -> { g2.color = ink; g2.drawRect(1, 5, 14, 6); g2.drawLine(5, 5, 5, 11); g2.drawLine(8, 5, 8, 11); g2.drawLine(11, 5, 11, 11) }
+            "toc" -> { g2.color = ink; g2.drawLine(2, 4, 14, 4); g2.drawLine(4, 8, 14, 8); g2.drawLine(4, 12, 14, 12); g2.color = accent; g2.fillRect(2, 7, 1, 2); g2.fillRect(2, 11, 1, 2) }
+            "crossband" -> { g2.color = accent; g2.drawLine(4, 1, 4, 15); g2.drawLine(12, 1, 12, 15); g2.color = ink; g2.drawLine(1, 5, 15, 5); g2.drawLine(1, 11, 15, 11) }
             else -> { g2.color = ink; g2.drawRect(3, 3, 10, 10) }
         }
         g2.dispose()
@@ -276,10 +281,14 @@ internal class EntryRenderer : ColoredTreeCellRenderer() {
 
 // ====================================================================== Report Explorer
 
-/** Report Explorer: rapor → bantlar → öğeler. Tıklanan düğüm yüzeyde seçilir. */
+/**
+ * Report Explorer: rapor → bantlar → öğeler (panelin içindekiler de), çapraz bant öğeleri, veri kaynağı ve süzgeç, parametreler,
+ * hesaplanan alanlar, biçimlendirme kuralları, biçimler. Tıklanan öğe / bant yüzeyde seçilir; çift tık ilgili diyaloğu açar
+ * ([onOpen]: `style`, `parameter`, `filter`, `bands`).
+ */
 internal class ReportExplorerPanel(
     private val onSelect: (String?, MutableMap<String, Any?>?) -> Unit,
-    private val onStyles: () -> Unit,
+    private val onOpen: (String) -> Unit,
 ) : JPanel(BorderLayout()) {
     private val root = DefaultMutableTreeNode(TreeEntry("Report", null, "report"))
     private val tree = Tree(DefaultTreeModel(root)).apply {
@@ -293,14 +302,20 @@ internal class ReportExplorerPanel(
         tree.addTreeSelectionListener {
             if (updating) return@addTreeSelectionListener
             val entry = (tree.lastSelectedPathComponent as? DefaultMutableTreeNode)?.userObject as? TreeEntry ?: return@addTreeSelectionListener
-            if (entry.icon == "style") return@addTreeSelectionListener
+            if (entry.slot == null && entry.target == null) return@addTreeSelectionListener
             @Suppress("UNCHECKED_CAST")
             onSelect(entry.slot, entry.target as? MutableMap<String, Any?>)
         }
         tree.addMouseListener(object : java.awt.event.MouseAdapter() {
             override fun mouseClicked(e: java.awt.event.MouseEvent) {
                 val entry = (tree.lastSelectedPathComponent as? DefaultMutableTreeNode)?.userObject as? TreeEntry ?: return
-                if (e.clickCount == 2 && entry.icon == "style") onStyles()
+                if (e.clickCount != 2) return
+                when {
+                    entry.icon == "style" -> onOpen("style")
+                    entry.icon == "parameter" -> onOpen("parameter")
+                    entry.drag == "filter" -> onOpen("filter")
+                    entry.icon == "band" && entry.slot == null -> onOpen("bands")
+                }
             }
         })
     }
@@ -308,18 +323,62 @@ internal class ReportExplorerPanel(
     fun show(model: ReportModel?) {
         root.removeAllChildren()
         root.userObject = TreeEntry(model?.root?.text("name") ?: "Report", model?.dataSource, "report")
+        fun title(item: Map<String, Any?>): String {
+            val type = item.text("type") ?: "text"
+            return item.text("name") ?: when (type) {
+                "text" -> ReportCanvas.display(item.text("text") ?: "").lineSequence().firstOrNull()?.take(40) ?: "Label"
+                else -> type.replaceFirstChar { it.uppercase() }
+            }
+        }
+        // Öğeler; panelin içindekiler alt düğüm (yüzeyde panel seçilir).
+        fun addItems(node: DefaultMutableTreeNode, items: List<Any?>, slot: String, owner: MutableMap<String, Any?>?) {
+            items.mapNotNull { it.mutableObj() }.forEach { item ->
+                val type = item.text("type") ?: "text"
+                val child = DefaultMutableTreeNode(TreeEntry(title(item), if (type == "text") null else type, type, target = owner ?: item, slot = slot))
+                if (type == "panel") addItems(child, item["items"].mutableArr().orEmpty(), slot, owner ?: item)
+                node.add(child)
+            }
+        }
+        val bandsNode = DefaultMutableTreeNode(TreeEntry("Bands", "double-click to edit and reorder", "band"))
         model?.bands()?.forEach { band ->
             val node = DefaultMutableTreeNode(TreeEntry(band.label, null, "band", slot = band.slot))
-            ReportModel.items(band.band).mapNotNull { it.mutableObj() }.forEach { item ->
-                val type = item.text("type") ?: "text"
-                val title = item.text("name") ?: when (type) {
-                    "text" -> ReportCanvas.display(item.text("text") ?: "").lineSequence().firstOrNull()?.take(40) ?: "Label"
-                    else -> type.replaceFirstChar { it.uppercase() }
-                }
-                node.add(DefaultMutableTreeNode(TreeEntry(title, if (type == "text") null else type, type, target = item, slot = band.slot)))
-            }
+            addItems(node, ReportModel.items(band.band), band.slot, null)
+            bandsNode.add(node)
+        }
+        root.add(bandsNode)
+
+        val cross = model?.root?.get("crossBandItems").mutableArr().orEmpty().mapNotNull { it.mutableObj() }
+        if (cross.isNotEmpty()) {
+            val node = DefaultMutableTreeNode(TreeEntry("Cross-Band Items", null, "line"))
+            cross.forEach { c -> node.add(DefaultMutableTreeNode(TreeEntry(c.text("kind") ?: "Line", "${c.text("startBand") ?: "?"} → ${c.text("endBand") ?: "?"}", "line"))) }
             root.add(node)
         }
+
+        val data = DefaultMutableTreeNode(TreeEntry("Data Source", model?.dataSource ?: "(none)", "source"))
+        data.add(DefaultMutableTreeNode(TreeEntry("Filter", model?.root?.text("filterExpression") ?: "(none) — double-click to edit", "field", drag = "filter")))
+        root.add(data)
+
+        val parameters = DefaultMutableTreeNode(TreeEntry("Parameters", null, "parameter"))
+        model?.root?.get("parameters").mutableArr().orEmpty().mapNotNull { it.mutableObj() }.forEach {
+            parameters.add(DefaultMutableTreeNode(TreeEntry(it.text("name") ?: "?", it.text("type") ?: "String", "parameter")))
+        }
+        root.add(parameters)
+
+        val calculated = DefaultMutableTreeNode(TreeEntry("Calculated Fields", null, "calculated"))
+        model?.root?.get("calculatedFields").mutableArr().orEmpty().mapNotNull { it.mutableObj() }.forEach {
+            calculated.add(DefaultMutableTreeNode(TreeEntry(it.text("name") ?: "?", it.text("expression"), "calculated")))
+        }
+        root.add(calculated)
+
+        // Biçimlendirme kuralları: kuralı olan öğeler (seçince yüzeyde seçilir).
+        val rules = DefaultMutableTreeNode(TreeEntry("Formatting Rules", null, "style"))
+        model?.bands()?.forEach { band ->
+            ReportModel.items(band.band).mapNotNull { it.mutableObj() }.forEach { item ->
+                val count = item["rules"].mutableArr()?.size ?: 0
+                if (count > 0) rules.add(DefaultMutableTreeNode(TreeEntry(title(item), "$count rule(s) in ${band.label}", "rule", drag = "rule", target = item, slot = band.slot)))
+            }
+        }
+        if (rules.childCount > 0) root.add(rules)
         // Styles: adlı biçimler (çift tık Styles diyaloğunu açar)
         val styles = DefaultMutableTreeNode(TreeEntry("Styles", null, "style"))
         if (model != null) model.root["styles"].mutableObj()?.forEach { (name, value) ->
@@ -342,10 +401,11 @@ internal class ReportExplorerPanel(
     fun highlight(slot: String?, item: Any?) {
         updating = true
         try {
-            val match = root.depthFirstEnumeration().toList().filterIsInstance<DefaultMutableTreeNode>().firstOrNull {
-                val entry = it.userObject as? TreeEntry ?: return@firstOrNull false
-                if (item != null) entry.target === item else entry.slot == slot && entry.target == null && slot != null
-            }
+            // Panelin içindekiler de paneli hedefler: en üstteki düğüm; kural listesi atlanır.
+            val match = root.depthFirstEnumeration().toList().filterIsInstance<DefaultMutableTreeNode>().filter {
+                val entry = it.userObject as? TreeEntry ?: return@filter false
+                entry.drag != "rule" && if (item != null) entry.target === item else entry.slot == slot && entry.target == null && slot != null
+            }.minByOrNull { it.level }
             if (match != null) {
                 val path = TreePath(match.path)
                 tree.selectionPath = path
