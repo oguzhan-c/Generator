@@ -62,6 +62,7 @@ Hedef sürüm: 0.8.0 (CanFx 0.6.0 ile; önce Core yayınlanmalı).
 - Rapor tasarımcısı: Report Wizard (kaynak, sütun alanları, gruplar, grup / rapor özetleri, yatay sayfa, sayfa numarası, tek-çift satır gölgesi; başlıklarda etkileşimli sıralama, gruplarda yer imi).
 - Rapor tasarımcısı: Edit and Reorder Bands diyaloğu (sabit bantları aç / kapat, grupları ve detay raporlarını sırala / sil); Report Explorer'da veri kaynağı ve süzgeç, parametreler, hesaplanan alanlar, biçimlendirme kuralları, çapraz bant öğeleri ve panelin içindeki öğeler (çift tık ilgili diyaloğu açar); durum çubuğunda imlecin bant içindeki yeri (mm).
 - Rapor tasarımcısı: yeni öğeler araç kutusunda ve yüzeyde (Shape: elips, yıldız, ok…; Character Comb; Table of Contents), çapraz bant öğeleri diyaloğu ve yüzeyde çizimi, panelin içindeki öğenin seçilmesi (çift tık ya da Report Explorer; özellikler onun); yeni özellikler: dikey çapa, çizgi / kenarlık stili, altı / üstü çizili, sıralamasız grup, grafikte logaritmik eksen, şeritli arka plan, sabit çizgiler, etiket konumu, gösterge başlığı, StepLine, sağdan sola, PDF/A, Excel sayfa başına çalışma sayfası / köprüler / ızgara çizgileri.
+- Rapor tasarımcısı: Designer Options (ızgara görünürlüğü ve aralığı, yapışma ve adımı; IDE genelinde saklanır, Align to Grid de bu adımı kullanır) ve grafik serisi düzenleyicisi (Series…: değer ifadesi, gösterge adı, renk, sıra).
 
 ### Düzeltildi
 

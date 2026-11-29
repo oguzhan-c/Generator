@@ -101,6 +101,13 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
             repaint()
         }
 
+    /** Izgara ve yapışma (Designer Options; IDE genelinde saklanır). */
+    var options: DesignerOptions = DesignerOptions.load()
+        set(value) {
+            field = value
+            repaint()
+        }
+
     /** Daraltılmış bantlar (yalnızca görünüm; dosyaya yazılmaz). */
     private val collapsed = HashSet<String>()
 
@@ -377,7 +384,10 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
     }
 
     private fun grid(g2: Graphics2D, layout: BandLayout, width: Int) {
-        val step = if (zoom >= 1.0) 5.0 else 10.0
+        if (!options.showGrid) return
+        // Uzaklaştırınca noktalar sıklaşmasın: en az 4 piksel aralık.
+        var step = options.gridStep
+        while (px(step) < JBUI.scale(4)) step *= 2
         g2.color = JBColor(Color(0xD5D9E0), Color(0xD5D9E0))
         var y = 0.0
         while (px(y) <= layout.height) {
@@ -1088,7 +1098,10 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
         if (e.isPopupTrigger) popup(e, layout)
     }
 
-    private fun snap(value: Double, e: MouseEvent): Double = if (e.isAltDown) mm(value) else Math.round(value).toDouble()
+    private fun snap(value: Double, e: MouseEvent): Double = if (e.isAltDown || !options.snap) mm(value) else snapped(value)
+
+    /** Yapışma adımına yuvarlar (mm, 0,1 hassasiyet). */
+    private fun snapped(value: Double): Double = mm(Math.round(value / options.snapStep) * options.snapStep)
 
     private fun drag(e: MouseEvent) {
         if (mode == Mode.None) return
@@ -1369,8 +1382,8 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
                 AlignKind.CenterInBand -> item["x"] = mm((model.contentWidth - w(item)) / 2)
                 AlignKind.CenterVerticallyInBand -> item["y"] = mm(((bandHeight - h(item)) / 2).coerceAtLeast(0.0))
                 AlignKind.AlignToGrid -> {
-                    item["x"] = Math.round(item.num("x")).toDouble()
-                    item["y"] = Math.round(item.num("y")).toDouble()
+                    item["x"] = snapped(item.num("x"))
+                    item["y"] = snapped(item.num("y"))
                 }
                 else -> Unit
             }

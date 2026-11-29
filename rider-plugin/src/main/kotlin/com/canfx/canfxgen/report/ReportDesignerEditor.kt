@@ -475,9 +475,10 @@ internal class ReportDesignerPanel(
             }
             "chart" -> {
                 val kinds = DefaultActionGroup("Chart Type", true)
-                for (kind in listOf("Column", "Bar", "Line", "Area", "Pie", "Doughnut", "StackedColumn", "FullStackedColumn", "StackedBar", "FullStackedBar", "StackedArea", "Spline", "Point"))
+                for (kind in listOf("Column", "Bar", "Line", "Area", "Pie", "Doughnut", "StackedColumn", "FullStackedColumn", "StackedBar", "FullStackedBar", "StackedArea", "Spline", "Point", "StepLine"))
                     kinds.add(action(kind, "$kind chart", null) { item["kind"] = kind; changed("Chart type") })
                 group.add(kinds)
+                group.add(action("Series…", "Series collection: value expressions, captions, colors, order", null) { editSeries(item) })
                 group.add(action("Category…", "Expression the rows are grouped by", null) {
                     val category = openExpression(ExpressionMode.Expression, "Category", item.text("category") ?: "") ?: return@action
                     item["category"] = category
@@ -631,6 +632,14 @@ internal class ReportDesignerPanel(
         dialog.apply()
         canvas.select(null, null)
         changed("Edit and reorder bands")
+    }
+
+    /** Grafik serileri düzenleyicisi. */
+    private fun editSeries(item: MutableMap<String, Any?>) {
+        val dialog = ChartSeriesDialog(project, item["series"].mutableArr().orEmpty()) { openExpression(ExpressionMode.Expression, "Series value", it) }
+        if (!dialog.showAndGet()) return
+        item["series"] = ArrayList<Any?>(dialog.result.ifEmpty { listOf(linkedMapOf<String, Any?>("value" to "Count()")) })
+        changed("Chart series")
     }
 
     /** Çapraz bant öğeleri tablosu. */
@@ -860,6 +869,13 @@ internal class ReportDesignerPanel(
             add(action("Cross-Band Items…", "Lines and boxes that span from one band to another (CrossBandLine / CrossBandBox)", AllIcons.Actions.SplitVertically) { editCrossBands() })
             add(action("Add Detail Report…", "Master-detail: related rows printed under each detail row (DetailReport band)", AllIcons.General.Add) { addDetailReport() })
             add(Separator.create())
+            add(action("Designer Options…", "Grid spacing and snapping", AllIcons.General.GearPlain) {
+                val dialog = DesignerOptionsDialog(project, canvas.options)
+                if (dialog.showAndGet()) {
+                    canvas.options = dialog.result
+                    dialog.result.save()
+                }
+            })
             add(action("Zoom In", "Zoom in", AllIcons.General.ZoomIn) { zoom(0.25) })
             add(action("Zoom Out", "Zoom out", AllIcons.General.ZoomOut) { zoom(-0.25) })
             add(action("Reload Fields", "Reads the [ReportSource] types again", AllIcons.Actions.Refresh) { loadSources() })
