@@ -65,6 +65,7 @@ Hedef sürüm: 0.8.0 (CanFx 0.6.0 ile; önce Core yayınlanmalı).
 - Rapor tasarımcısı: Designer Options (ızgara görünürlüğü ve aralığı, yapışma ve adımı; IDE genelinde saklanır, Align to Grid de bu adımı kullanır) ve grafik serisi düzenleyicisi (Series…: değer ifadesi, gösterge adı, renk, sıra).
 - Rapor tasarımcısı: Scatter ve Bubble grafik türleri, ters değer ekseni / ters kategori özellikleri, seri düzenleyicisinde kabarcık büyüklüğü, grupta "Keep footer with last detail".
 - Rapor tasarımcısı: yerinde metin düzenleme (çift tık; Enter / Esc, Ctrl+E ifade düzenleyicisi), biçim çubuğunda yazı ailesi, altı / üstü çizili, ön ve arka plan rengi; renk özelliklerinde renk seçici; Expression Editor'da arama, renklendirme ve parantez / tırnak denetimi; Rich Text öğesi; alt bant ekleme / silme; Rule Sheet diyaloğu; yeni özellikler: Can publish, Style first, erişilebilir açıklama, kural adları, Excel hücre biçimi, bant biçimi ve kenarlığı, raporun yazı biçimi, tarih ekseni, pasta açısı ve yönü, not etiketleri, seri süzgeci ve ikincil eksen, sayı türü, etiketli PDF.
+- Rapor tasarımcısı: galeri (seçili öğeleri / bandı kaydet, galeriden ekle, raporu şablon olarak kaydet, şablondan yeni; ~/.canfx/report-gallery.json), grafik sihirbazı (tür, kategori, tarih gruplama, değer, seri alanı), veri kaynağı sihirbazı (Excel / JSON / HTTP / adlı SQL bağlantısı için kayıt kodu panoya, raporun kaynağı).
 
 ### Düzeltildi
 

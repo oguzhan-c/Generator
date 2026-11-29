@@ -479,6 +479,13 @@ internal class ReportDesignerPanel(
                     kinds.add(action(kind, "$kind chart", null) { item["kind"] = kind; changed("Chart type") })
                 group.add(kinds)
                 group.add(action("Series…", "Series collection: value expressions, captions, colors, order", null) { editSeries(item) })
+                group.add(action("Chart Wizard…", "Chart type, category, value and series in one page", null) {
+                    val wizard = ReportChartWizard(project, item, currentFields())
+                    if (wizard.showAndGet()) {
+                        wizard.apply()
+                        changed("Chart wizard")
+                    }
+                })
                 group.add(action("Category…", "Expression the rows are grouped by", null) {
                     val category = openExpression(ExpressionMode.Expression, "Category", item.text("category") ?: "") ?: return@action
                     item["category"] = category
@@ -640,6 +647,63 @@ internal class ReportDesignerPanel(
         if (!dialog.showAndGet()) return
         item["series"] = ArrayList<Any?>(dialog.result.ifEmpty { listOf(linkedMapOf<String, Any?>("value" to "Count()")) })
         changed("Chart series")
+    }
+
+    /** Galeriye ekler: seçili öğeler, seçili bant ya da bütün rapor (şablon). */
+    private fun galleryAdd(kind: String) {
+        val current = model ?: return
+        val value: Any? = when (kind) {
+            "items" -> canvas.selection.takeIf { it.isNotEmpty() }?.let { ArrayList<Any?>(it) }
+            "band" -> canvas.selectedSlot?.let { current.band(it)?.band }
+            else -> current.root
+        } ?: return Messages.showInfoMessage(project, if (kind == "band") "Select a band first." else "Select items first.", "Gallery")
+        val name = Messages.showInputDialog(project, "Name in the gallery:", "Add to Gallery", null, current.root.text("name") ?: "", null)?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        ReportGallery.add(GalleryEntry(name, kind, value))
+        status("Saved to gallery: $name")
+    }
+
+    /** Galeriden: öğeler seçili banda eklenir, bant seçili bandın yerine geçer (yükseklik ve öğeler). */
+    private fun galleryInsert() {
+        val current = model ?: return
+        val dialog = ReportGalleryDialog(project, setOf("items", "band"), "Insert from Gallery")
+        if (!dialog.showAndGet()) return
+        val entry = dialog.selected ?: return
+        val band = current.band(canvas.selectedSlot ?: "detail") ?: current.band("detail") ?: return
+        when (entry.kind) {
+            "items" -> ReportModel.items(band.band).addAll((ReportModel.deepCopy(entry.value) as? List<*>).orEmpty())
+            else -> ReportModel.deepCopy(entry.value).mutableObj()?.let { saved ->
+                band.band.clear()
+                band.band.putAll(saved)
+            }
+        }
+        changed("Insert from gallery")
+    }
+
+    /** Şablondan: raporun düzeni şablonla değişir (ad ve veri kaynağı korunur; geri alınabilir). */
+    private fun galleryTemplate() {
+        val current = model ?: return
+        val dialog = ReportGalleryDialog(project, setOf("report"), "New from Template")
+        if (!dialog.showAndGet()) return
+        val template = ReportModel.deepCopy(dialog.selected?.value).mutableObj() ?: return
+        val keep = listOf("name", "dataSource", "schemaVersion").associateWith { current.root[it] }
+        current.root.clear()
+        current.root.putAll(template)
+        keep.forEach { (key, value) -> if (value != null) current.root[key] = value }
+        canvas.select(null, null)
+        changed("New from template")
+    }
+
+    /** Veri kaynağı sihirbazı: kayıt kodu panoya, raporun kaynağı ayarlanır. */
+    private fun dataSourceWizard() {
+        val current = model ?: return
+        val dialog = ReportDataSourceWizard(project)
+        if (!dialog.showAndGet()) return
+        com.intellij.openapi.ide.CopyPasteManager.getInstance().setContents(java.awt.datatransfer.StringSelection(dialog.code()))
+        if (dialog.sourceName.isNotEmpty()) {
+            current.root["dataSource"] = dialog.sourceName
+            changed("Data source")
+        }
+        Messages.showInfoMessage(project, "The registration code was copied to the clipboard; add it to AddCanReporting() in Program.cs:\n\n${dialog.code()}", "Data Source Wizard")
     }
 
     /** Kural sayfası (adlı kurallar). */
@@ -864,6 +928,16 @@ internal class ReportDesignerPanel(
             add(action("Styles…", "Named styles used by items and formatting rules", AllIcons.General.Settings) { editStyles() })
             add(action("Report Wizard…", "Builds a report from a data source, fields, groups and summaries", AllIcons.Actions.Lightning) { runWizard() })
             add(action("Rule Sheet…", "Named formatting rules that items use by name", AllIcons.General.Filter) { editRuleSheet() })
+            add(DefaultActionGroup("Gallery", true).apply {
+                templatePresentation.icon = AllIcons.Nodes.Folder
+                add(action("Add Selected Items to Gallery…", "Saves the selected items for reuse in any report", null) { galleryAdd("items") })
+                add(action("Add Selected Band to Gallery…", "Saves the selected band with its items", null) { galleryAdd("band") })
+                add(action("Insert from Gallery…", "Inserts saved items or a band into the selected band", null) { galleryInsert() })
+                add(Separator.create())
+                add(action("Save Report as Template…", "Saves the whole report layout as a template", null) { galleryAdd("report") })
+                add(action("New from Template…", "Replaces this report with a saved template (undoable)", null) { galleryTemplate() })
+            })
+            add(action("Data Source Wizard…", "Excel / JSON / SQL source: registration code and the report's data source", AllIcons.Nodes.DataTables) { dataSourceWizard() })
             add(action("Parameters…", "Report parameters: types, defaults, values and cascading lookups", AllIcons.Nodes.Parameter) { editParameters() })
             add(action("Filter…", "Visual filter editor for the report's rows (FilterExpression)", AllIcons.General.Filter) { editFilter() })
             add(action("Translations…", "Texts of the report in other languages", AllIcons.Actions.Edit) { editTranslations() })
