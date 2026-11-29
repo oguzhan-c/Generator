@@ -475,7 +475,7 @@ internal class ReportDesignerPanel(
             }
             "chart" -> {
                 val kinds = DefaultActionGroup("Chart Type", true)
-                for (kind in listOf("Column", "Bar", "Line", "Area", "Pie", "Doughnut", "StackedColumn", "FullStackedColumn", "StackedBar", "FullStackedBar", "StackedArea", "Spline", "Point", "StepLine"))
+                for (kind in listOf("Column", "Bar", "Line", "Area", "Pie", "Doughnut", "StackedColumn", "FullStackedColumn", "StackedBar", "FullStackedBar", "StackedArea", "Spline", "Point", "StepLine", "Scatter", "Bubble"))
                     kinds.add(action(kind, "$kind chart", null) { item["kind"] = kind; changed("Chart type") })
                 group.add(kinds)
                 group.add(action("Series…", "Series collection: value expressions, captions, colors, order", null) { editSeries(item) })

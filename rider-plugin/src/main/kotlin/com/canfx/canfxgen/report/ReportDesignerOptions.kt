@@ -74,7 +74,8 @@ internal class DesignerOptionsDialog(project: Project, current: DesignerOptions)
 }
 
 /**
- * Grafik serileri (DevExpress'teki Series Collection Editor): her satır bir seri; değer (toplama ifadesi), gösterge adı, renk.
+ * Grafik serileri (DevExpress'teki Series Collection Editor): her satır bir seri; değer (toplama ifadesi), gösterge adı, renk,
+ * kabarcık grafiğinde büyüklük.
  * Kopyada düzenlenir, sıralanır; OK ile [result].
  */
 internal class ChartSeriesDialog(project: Project, series: List<Any?>, private val openExpression: (String) -> String?) : DialogWrapper(project) {
@@ -82,7 +83,9 @@ internal class ChartSeriesDialog(project: Project, series: List<Any?>, private v
 
     val result: List<MutableMap<String, Any?>> get() = rows.filter { !it.text("value").isNullOrBlank() }
 
-    private val keys = listOf("value" to "Value (Sum([amount]), Count() …)", "caption" to "Caption", "color" to "Color (#RRGGBB)")
+    private val keys = listOf(
+        "value" to "Value (Sum([amount]), Count() …)", "caption" to "Caption", "color" to "Color (#RRGGBB)", "weight" to "Bubble size (aggregate)",
+    )
 
     private val tableModel = object : AbstractTableModel() {
         override fun getRowCount() = rows.size

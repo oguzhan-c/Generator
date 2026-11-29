@@ -536,6 +536,7 @@ internal object ReportPropertySpecs {
                 add(spec("Group", "Keep group together", group, "keepTogether", PropertyKind.Bool, false))
                 add(spec("Group", "New page per group", group, "pageBreakBefore", PropertyKind.Bool, false))
                 add(spec("Group", "Repeat header on new page", group, "repeatHeader", PropertyKind.Bool, true))
+                add(spec("Group", "Keep footer with last detail", group, "footerWithLastDetail", PropertyKind.Bool, false))
             }
         }
     }
@@ -654,7 +655,7 @@ internal object ReportPropertySpecs {
             }
             "chart" -> {
                 add(spec("Data", "Kind", item, "kind", PropertyKind.Choice, "Column", listOf(
-                    "Column", "Bar", "Line", "Area", "Pie", "Doughnut", "StackedColumn", "FullStackedColumn", "StackedBar", "FullStackedBar", "StackedArea", "Spline", "Point", "StepLine")))
+                    "Column", "Bar", "Line", "Area", "Pie", "Doughnut", "StackedColumn", "FullStackedColumn", "StackedBar", "FullStackedBar", "StackedArea", "Spline", "Point", "StepLine", "Scatter", "Bubble")))
                 add(spec("Data", "Series field (expression)", item, "seriesField", PropertyKind.OptionalText, expression = ExpressionMode.Expression))
                 add(spec("Data", "Sort by", item, "sortBy", PropertyKind.Choice, "None", listOf("None", "Argument", "Value")))
                 add(spec("Data", "Sort descending", item, "sortDescending", PropertyKind.Bool, false))
@@ -666,6 +667,8 @@ internal object ReportPropertySpecs {
                 add(spec("Axes", "Category axis title", item, "categoryAxisTitle", PropertyKind.OptionalText))
                 add(spec("Axes", "Grid lines", item, "showGridLines", PropertyKind.Bool, true))
                 add(spec("Axes", "Logarithmic value axis", item, "valueLogarithmic", PropertyKind.Bool, false))
+                add(spec("Axes", "Reverse value axis", item, "valueReversed", PropertyKind.Bool, false))
+                add(spec("Axes", "Reverse categories", item, "categoryReversed", PropertyKind.Bool, false))
                 add(spec("Axes", "Interlaced (striped background)", item, "interlaced", PropertyKind.Bool, false))
                 add(PropertySpec("Constant lines (value color label; …)", item, "constantLines", PropertyKind.OptionalText, category = "Axes",
                     read = {
