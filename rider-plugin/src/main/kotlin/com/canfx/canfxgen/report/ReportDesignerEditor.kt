@@ -167,6 +167,7 @@ internal class ReportDesignerPanel(
             "parameter" -> editParameters()
             "filter" -> editFilter()
             "bands" -> editBands()
+            "crossband" -> editCrossBands()
         }
     }
     private val groupSort = GroupSortPanel(project) { changed(it) }
@@ -370,7 +371,7 @@ internal class ReportDesignerPanel(
     override fun selectionChanged() {
         val current = model ?: return properties.show(emptyList())
         val band = canvas.selectedSlot?.let { current.band(it) }
-        val item = canvas.selectedItem
+        val item = canvas.editTarget
         formatBar.refresh()
         selecting = true
         try {
@@ -632,6 +633,15 @@ internal class ReportDesignerPanel(
         changed("Edit and reorder bands")
     }
 
+    /** Çapraz bant öğeleri tablosu. */
+    private fun editCrossBands() {
+        val current = model ?: return
+        val dialog = ReportCrossBandDialog(project, current)
+        if (!dialog.showAndGet()) return
+        if (dialog.result.isEmpty()) current.root.remove("crossBandItems") else current.root["crossBandItems"] = ArrayList<Any?>(dialog.result)
+        changed("Cross-band items")
+    }
+
     /** Filter Editor: raporun satır süzgeci (filterExpression). */
     private fun editFilter() {
         val current = model ?: return
@@ -847,6 +857,7 @@ internal class ReportDesignerPanel(
             add(Separator.create())
             add(bands)
             add(action("Edit and Reorder Bands…", "Turns bands on and off, reorders groups and detail reports", AllIcons.Actions.MoveUp) { editBands() })
+            add(action("Cross-Band Items…", "Lines and boxes that span from one band to another (CrossBandLine / CrossBandBox)", AllIcons.Actions.SplitVertically) { editCrossBands() })
             add(action("Add Detail Report…", "Master-detail: related rows printed under each detail row (DetailReport band)", AllIcons.General.Add) { addDetailReport() })
             add(Separator.create())
             add(action("Zoom In", "Zoom in", AllIcons.General.ZoomIn) { zoom(0.25) })

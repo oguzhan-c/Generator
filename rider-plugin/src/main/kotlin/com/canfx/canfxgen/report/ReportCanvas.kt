@@ -23,7 +23,9 @@ import java.awt.event.InputEvent
 import java.awt.event.KeyEvent
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
+import java.awt.geom.AffineTransform
 import java.awt.geom.Line2D
+import java.awt.geom.Path2D
 import javax.swing.AbstractAction
 import javax.swing.JComponent
 import javax.swing.JMenu
@@ -82,6 +84,16 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
 
     val selectedItem: MutableMap<String, Any?>? get() = selection.lastOrNull()
 
+    /**
+     * Seçili panelin içinden seçilen öğe (panelde çift tık ya da Report Explorer): özellikler onun, yüzeyde kesik çerçeve.
+     * Taşıma ve boyutlandırma panelin kendisine uygulanır; iç öğenin yeri özelliklerden (panele göre mm) değişir.
+     */
+    var panelChild: MutableMap<String, Any?>? = null
+        private set
+
+    /** Özellik paneli ve gezginin hedefi: panelin iç öğesi ya da seçili öğe. */
+    val editTarget: MutableMap<String, Any?>? get() = panelChild ?: selectedItem
+
     /** Dosya okunamıyorsa yüzeyde gösterilen hata. */
     var error: String? = null
         set(value) {
@@ -121,7 +133,20 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
                 publishStatus()
             }
             override fun mouseClicked(e: MouseEvent) {
-                if (e.clickCount == 2 && e.button == MouseEvent.BUTTON1) selectedItem?.takeIf { it.text("type") == "text" }?.let(host::editText)
+                if (e.clickCount != 2 || e.button != MouseEvent.BUTTON1) return
+                val panel = selectedItem?.takeIf { it.text("type") == "panel" }
+                val layout = layoutAt(e.point)
+                if (panel != null && layout != null && layout.ref.slot == selectedSlot) {
+                    val child = childAt(panel, layout, e.point)
+                    if (child != null && child === panelChild) {
+                        if (child.text("type") == "text") host.editText(child)
+                    } else {
+                        panelChild = child
+                        afterSelection()
+                    }
+                    return
+                }
+                selectedItem?.takeIf { it.text("type") == "text" }?.let(host::editText)
             }
         }
         addMouseListener(mouse)
@@ -161,9 +186,31 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
     fun select(slot: String?, item: MutableMap<String, Any?>?) {
         selectedSlot = slot
         selection.clear()
-        item?.let(selection::add)
+        panelChild = null
+        if (item != null) {
+            // Panelin iç öğesi (Report Explorer): panel seçilir, öğe iç seçim olur.
+            val items = slot?.let { host.model?.band(it) }?.band?.let { ReportModel.items(it) }.orEmpty()
+            val owner = if (items.any { it === item }) null else items.mapNotNull { it.mutableObj() }.firstOrNull { panelOf(it, item) }
+            if (owner != null) {
+                selection.add(owner)
+                panelChild = item
+            } else {
+                selection.add(item)
+            }
+        }
         afterSelection()
     }
+
+    /** [item] bu panelin (ya da içindeki panellerin) öğesi mi. */
+    private fun panelOf(panel: Map<String, Any?>, item: Any?): Boolean =
+        panel.text("type") == "panel" && panel["items"].mutableArr().orEmpty().any { it === item || (it.mutableObj()?.let { p -> panelOf(p, item) } == true) }
+
+    /** Panelin içinde noktadaki öğe (üstteki); konumlar panele göre. */
+    private fun childAt(panel: Map<String, Any?>, layout: BandLayout, p: Point): MutableMap<String, Any?>? =
+        panel["items"].mutableArr().orEmpty().mapNotNull { it.mutableObj() }.lastOrNull { child ->
+            val placed = LinkedHashMap(child).apply { put("x", panel.num("x") + child.num("x")); put("y", panel.num("y") + child.num("y")) }
+            bounds(placed, layout).also { it.grow(JBUI.scale(2), JBUI.scale(2)) }.contains(p)
+        }
 
     private fun afterSelection() {
         host.selectionChanged()
@@ -176,6 +223,7 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
         val band = slot?.let { host.model?.band(it) }
         selectedSlot = band?.slot
         selection.clear()
+        panelChild = null
         if (band != null) indexes.mapNotNull { ReportModel.items(band.band).getOrNull(it).mutableObj() }.forEach(selection::add)
         afterSelection()
     }
@@ -249,9 +297,21 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
 
             if (layout.ref.slot == selectedSlot) {
                 selection.forEach { paintSelection(g2, it, layout, primary = it === selectedItem) }
+                val panel = selectedItem
+                val child = panelChild
+                if (panel != null && child != null) {
+                    val placed = LinkedHashMap(child).apply { put("x", panel.num("x") + child.num("x")); put("y", panel.num("y") + child.num("y")) }
+                    val r = bounds(placed, layout)
+                    g2.color = JBColor(Color(0xF59E0B), Color(0xF59E0B))
+                    g2.stroke = BasicStroke(1.5f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, floatArrayOf(4f, 3f), 0f)
+                    g2.drawRect(r.x - 1, r.y - 1, r.width + 2, maxOf(r.height, 2) + 2)
+                    g2.stroke = BasicStroke(1f)
+                }
                 if (mode == Mode.Move && dragged) paintGuides(g2, layout, width)
             }
         }
+
+        paintCrossBands(g2, model, layouts)
 
         if (mode == Mode.Marquee && dragged) {
             val r = Rectangle(dragStart).apply { add(dragNow) }
@@ -391,15 +451,20 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
         when (item.text("type")) {
             "line" -> {
                 g2.color = color(item.text("color")) ?: Color.BLACK
-                g2.stroke = BasicStroke(maxOf(1f, (item.num("thickness", 0.5) * zoom * 96 / 72).toFloat()))
+                g2.stroke = dashed(maxOf(1f, (item.num("thickness", 0.5) * zoom * 96 / 72).toFloat()), item.text("dash"))
                 g2.draw(Line2D.Double(r.x.toDouble(), r.y.toDouble(), (r.x + r.width).toDouble(), (r.y + r.height).toDouble()))
                 g2.stroke = BasicStroke(1f)
             }
             "rectangle" -> {
                 color(item.text("fill"))?.let { g2.color = it; g2.fillRect(r.x, r.y, r.width, r.height) }
                 g2.color = color(item.text("borderColor")) ?: Color.BLACK
+                g2.stroke = dashed(1f, item.text("dash"))
                 if (item.num("borderWidth", 0.5) > 0) g2.drawRect(r.x, r.y, r.width, r.height)
+                g2.stroke = BasicStroke(1f)
             }
+            "shape" -> paintShape(g2, item, r)
+            "comb" -> paintComb(g2, item, r)
+            "toc" -> paintContents(g2, item, r)
             "table" -> paintTable(g2, item, r)
             "matrix" -> placeholder(g2, r, "Matrix", matrixSummary(item))
             "chart" -> paintChart(g2, item, r)
@@ -502,6 +567,133 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
     }
 
     /** Panel: çerçeve / arka plan ve içindeki öğeler (konumları panele göre; yüzeyde seçilmez). */
+    /** Kesik çizgi deseni: `Dash`, `Dot`, `DashDot` (çizgi kalınlığına göre). */
+    private fun dashed(width: Float, dash: String?): BasicStroke {
+        val w = maxOf(1f, width)
+        val pattern = when (dash) {
+            "Dash" -> floatArrayOf(4 * w, 2 * w)
+            "Dot" -> floatArrayOf(w, 2 * w)
+            "DashDot" -> floatArrayOf(4 * w, 2 * w, w, 2 * w)
+            else -> return BasicStroke(w)
+        }
+        return BasicStroke(w, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, pattern, 0f)
+    }
+
+    /** Şekil: Core'daki ShapeLayout ile aynı geometri (birim kutuda), kutuya ölçeklenir ve açıyla döndürülür. */
+    private fun paintShape(g2: Graphics2D, item: Map<String, Any?>, r: Rectangle) {
+        val w = r.width.toDouble()
+        val h = r.height.toDouble()
+        val sides = item.num("sides", 5.0).toInt().coerceIn(3, 24)
+        val path: java.awt.Shape = when (item.text("kind") ?: "Ellipse") {
+            "Ellipse" -> java.awt.geom.Ellipse2D.Double(0.0, 0.0, w, h)
+            "RoundedRectangle" -> java.awt.geom.RoundRectangle2D.Double(0.0, 0.0, w, h, px(item.num("radius", 3.0)) * 2.0, px(item.num("radius", 3.0)) * 2.0)
+            "Triangle" -> polygon(listOf(0.5 to 0.0, 1.0 to 1.0, 0.0 to 1.0), w, h)
+            "Diamond" -> polygon(listOf(0.5 to 0.0, 1.0 to 0.5, 0.5 to 1.0, 0.0 to 0.5), w, h)
+            "Polygon" -> polygon((0 until sides).map { k -> val a = -Math.PI / 2 + 2 * Math.PI * k / sides; 0.5 + 0.5 * Math.cos(a) to 0.5 + 0.5 * Math.sin(a) }, w, h)
+            "Star" -> polygon((0 until sides * 2).map { k ->
+                val a = -Math.PI / 2 + Math.PI * k / sides
+                val radius = if (k % 2 == 0) 0.5 else 0.2
+                0.5 + radius * Math.cos(a) to 0.5 + radius * Math.sin(a)
+            }, w, h)
+            "Arrow" -> polygon(listOf(0.0 to 0.3, 0.6 to 0.3, 0.6 to 0.0, 1.0 to 0.5, 0.6 to 1.0, 0.6 to 0.7, 0.0 to 0.7), w, h)
+            "Cross" -> polygon(listOf(0.35 to 0.0, 0.65 to 0.0, 0.65 to 0.35, 1.0 to 0.35, 1.0 to 0.65, 0.65 to 0.65, 0.65 to 1.0, 0.35 to 1.0, 0.35 to 0.65, 0.0 to 0.65, 0.0 to 0.35, 0.35 to 0.35), w, h)
+            else -> java.awt.geom.Rectangle2D.Double(0.0, 0.0, w, h)
+        }
+        val transform = AffineTransform.getTranslateInstance(r.x.toDouble(), r.y.toDouble()).apply {
+            val angle = item.num("angle")
+            if (angle != 0.0) rotate(-Math.toRadians(angle), w / 2, h / 2) // saat yönünün tersine
+        }
+        val shape = transform.createTransformedShape(path)
+        color(item.text("fill"))?.let { g2.color = it; g2.fill(shape) }
+        if (item.num("borderWidth", 0.5) > 0) {
+            g2.color = color(item.text("borderColor") ?: "#000000") ?: Color.BLACK
+            g2.stroke = dashed((item.num("borderWidth", 0.5) * zoom * 96 / 72).toFloat(), item.text("dash"))
+            g2.draw(shape)
+            g2.stroke = BasicStroke(1f)
+        }
+    }
+
+    private fun polygon(points: List<Pair<Double, Double>>, w: Double, h: Double) = Path2D.Double().apply {
+        points.forEachIndexed { i, (x, y) -> if (i == 0) moveTo(x * w, y * h) else lineTo(x * w, y * h) }
+        closePath()
+    }
+
+    /** Karakter tarağı: hücre başına bir karakter (ifadeler örnek olarak gösterilir). */
+    private fun paintComb(g2: Graphics2D, item: Map<String, Any?>, r: Rectangle) {
+        val cellW = px(item.num("cellWidth", 5.0)).coerceAtLeast(4)
+        val cellH = px(item.num("cellHeight", 6.0)).coerceAtLeast(4)
+        val spacing = px(item.num("spacing"))
+        val text = display(item.text("text") ?: "")
+        g2.font = Font("Helvetica", if (item.flag("bold")) Font.BOLD else Font.PLAIN, maxOf(6, Math.round(item.num("fontSize", 9.0) * zoom * 96.0 / 72.0).toInt()))
+        val metrics = g2.fontMetrics
+        var x = r.x
+        var i = 0
+        while (x + cellW <= r.x + r.width) {
+            var y = r.y
+            while (y + cellH <= r.y + maxOf(r.height, cellH)) {
+                if (item.num("borderWidth", 0.5) > 0) {
+                    g2.color = color(item.text("borderColor") ?: "#000000") ?: Color.BLACK
+                    g2.drawRect(x, y, cellW, cellH)
+                }
+                text.getOrNull(i)?.let { c ->
+                    g2.color = color(item.text("color")) ?: Color.BLACK
+                    val s = c.toString()
+                    g2.drawString(s, x + (cellW - metrics.stringWidth(s)) / 2, y + (cellH + metrics.ascent - metrics.descent) / 2)
+                }
+                i++
+                y += cellH + spacing
+                if (r.height < cellH * 2) break
+            }
+            x += cellW + spacing
+        }
+    }
+
+    /** İçindekiler: başlık ve örnek girişler (baskıda yer imlerinden, sayfa numaralı). */
+    private fun paintContents(g2: Graphics2D, item: Map<String, Any?>, r: Rectangle) {
+        g2.color = JBColor(Color(0xB9BEC7), Color(0xB9BEC7))
+        g2.stroke = BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, floatArrayOf(2f, 2f), 0f)
+        g2.drawRect(r.x, r.y, r.width, r.height)
+        g2.stroke = BasicStroke(1f)
+        val ink = color(item.text("color")) ?: Color.BLACK
+        var y = r.y
+        item.text("title")?.takeIf { it.isNotBlank() }?.let { title ->
+            val height = px(item.num("titleFontSize", 14.0) * 25.4 / 72 * 1.4)
+            drawText(g2, title, Rectangle(r.x, y, r.width, height), item.num("titleFontSize", 14.0), Font.BOLD, "Left", ink)
+            y += height
+        }
+        val line = px(item.num("fontSize", 9.0) * 25.4 / 72 * 1.4).coerceAtLeast(6)
+        val leader = item.text("leader") ?: "."
+        for ((level, entry) in listOf(0 to "Bookmark 1", 1 to "Bookmark 1.1", 0 to "Bookmark 2")) {
+            if (y + line > r.y + r.height) break
+            val indent = px(item.num("levelIndent", 5.0) * level)
+            val bold = level == 0 && item.flag("boldTopLevel", true)
+            val dots = if (leader.isEmpty()) "" else " " + leader.repeat(40)
+            drawText(g2, entry + dots, Rectangle(r.x + indent, y, r.width - indent - px(8.0), line), item.num("fontSize", 9.0), if (bold) Font.BOLD else 0, "Left", ink)
+            drawText(g2, "${level + 1}", Rectangle(r.x, y, r.width, line), item.num("fontSize", 9.0), if (bold) Font.BOLD else 0, "Right", ink)
+            y += line
+        }
+    }
+
+    /** Çapraz bant öğeleri: başlangıç bandının üstünden bitiş bandının altına (aradaki bantlar boyunca) çizgi / kutu. */
+    private fun paintCrossBands(g2: Graphics2D, model: ReportModel, layouts: List<BandLayout>) {
+        val items = model.root["crossBandItems"].mutableArr().orEmpty().mapNotNull { it.mutableObj() }
+        if (items.isEmpty()) return
+        fun find(name: String?): BandLayout? = layouts.firstOrNull { crossBandName(it.ref.slot).equals(name, ignoreCase = true) }
+        for (cross in items) {
+            val start = find(cross.text("startBand") ?: "ReportHeader") ?: continue
+            val end = find(cross.text("endBand") ?: "ReportFooter") ?: continue
+            val top = start.top + px(cross.num("startOffset"))
+            val bottom = end.top + ((cross["endOffset"] as? Number)?.toDouble()?.let(::px) ?: end.height)
+            if (bottom <= top) continue
+            val x = left + px(cross.num("x"))
+            g2.color = color(cross.text("color") ?: "#000000") ?: Color.BLACK
+            g2.stroke = dashed((cross.num("thickness", 0.5) * zoom * 96 / 72).toFloat(), cross.text("dash"))
+            if ((cross.text("kind") ?: "Line") == "Box") g2.drawRect(x, top, px(cross.num("width", 20.0)), bottom - top)
+            else g2.drawLine(x, top, x, bottom)
+            g2.stroke = BasicStroke(1f)
+        }
+    }
+
     private fun paintPanel(g2: Graphics2D, item: Map<String, Any?>, r: Rectangle, layout: BandLayout) {
         color(item.text("background"))?.let { g2.color = it; g2.fillRect(r.x, r.y, r.width, r.height) }
         if (item.num("borderWidth") > 0) {
@@ -1373,14 +1565,17 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
         val TOOL_GROUPS: List<Pair<String, List<Pair<String, String>>>> = listOf(
             "Basic Controls" to listOf(
                 "text" to "Label", "checkbox" to "Check Box", "image" to "Picture Box", "panel" to "Panel", "table" to "Table",
-                "pageinfo" to "Page Info", "pagebreak" to "Page Break",
+                "pageinfo" to "Page Info", "pagebreak" to "Page Break", "comb" to "Character Comb",
             ),
-            "Graphics" to listOf("line" to "Line", "rectangle" to "Shape"),
+            "Graphics" to listOf("line" to "Line", "rectangle" to "Rectangle", "shape" to "Shape"),
             "Data Visualization" to listOf(
                 "chart" to "Chart", "sparkline" to "Sparkline", "gauge" to "Gauge", "barcode" to "Barcode", "matrix" to "Pivot Grid (Matrix)",
             ),
-            "Report Composition" to listOf("subreport" to "Sub-Report"),
+            "Report Composition" to listOf("subreport" to "Sub-Report", "toc" to "Table of Contents"),
         )
+
+        /** Tasarımcı yuvası → çapraz bant öğesinin bant adı (`groups[0].header` → `Groups[0].Header`). */
+        fun crossBandName(slot: String): String = slot.split('.').joinToString(".") { part -> part.replaceFirstChar { it.uppercase() } }
 
         /** Araç kutusu: tür → görünen ad (gruplar düzleştirilmiş). */
         val TOOLS: List<Pair<String, String>> = TOOL_GROUPS.flatMap { it.second }

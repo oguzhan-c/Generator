@@ -186,6 +186,9 @@ internal class ReportModel(val root: MutableMap<String, Any?>) {
             "panel" -> linkedMapOf("type" to "panel", "x" to x, "y" to y, "width" to minOf(80.0, width), "height" to 20.0, "borderWidth" to 0.5, "items" to arrayListOf<Any?>())
             "sparkline" -> linkedMapOf("type" to "sparkline", "x" to x, "y" to y, "width" to 30.0, "height" to 8.0, "value" to "", "view" to "Line")
             "gauge" -> linkedMapOf("type" to "gauge", "x" to x, "y" to y, "width" to 35.0, "height" to 22.0, "value" to "0", "kind" to "Circular", "maximum" to 100.0)
+            "shape" -> linkedMapOf("type" to "shape", "x" to x, "y" to y, "width" to 20.0, "height" to 20.0, "kind" to "Ellipse")
+            "comb" -> linkedMapOf("type" to "comb", "x" to x, "y" to y, "width" to 50.0, "height" to 6.0, "text" to "")
+            "toc" -> linkedMapOf("type" to "toc", "x" to 0.0, "y" to y, "width" to width, "height" to 30.0, "title" to "Contents")
             "subreport" -> linkedMapOf("type" to "subreport", "x" to x, "y" to y, "width" to minOf(150.0, width), "height" to 10.0, "reportName" to "", "parameters" to linkedMapOf<String, Any?>())
             else -> textItem(x, y, 40.0, 6.0, "Text")
         }
