@@ -105,6 +105,8 @@ internal class ReportExpressionDialog(
     )
 
     private val categoryList = JBList(categories.keys.toList())
+    private val search = com.intellij.ui.SearchTextField(false)
+    private val status = com.intellij.ui.components.JBLabel(" ")
     private val itemModel = DefaultListModel<ExpressionItem>()
     private val itemList = JBList(itemModel)
     private val description = JBTextArea(4, 30).apply {
@@ -131,14 +133,73 @@ internal class ReportExpressionDialog(
                 if (e.clickCount == 2) itemList.selectedValue?.let { insert(it) }
             }
         })
+        search.addDocumentListener(object : com.intellij.ui.DocumentAdapter() {
+            override fun textChanged(e: javax.swing.event.DocumentEvent) = showItems()
+        })
+        text.document.addDocumentListener(object : com.intellij.ui.DocumentAdapter() {
+            override fun textChanged(e: javax.swing.event.DocumentEvent) = javax.swing.SwingUtilities.invokeLater { highlight() }
+        })
         categoryList.selectedIndex = 0
         init()
+        highlight()
     }
 
+    /** Arama boşsa seçili kategori; doluysa bütün kategorilerde ada / açıklamaya göre. */
     private fun showItems() {
         itemModel.clear()
-        categories[categoryList.selectedValue]?.forEach(itemModel::addElement)
+        val needle = search.text.trim()
+        if (needle.isEmpty()) {
+            categories[categoryList.selectedValue]?.forEach(itemModel::addElement)
+        } else {
+            categories.values.flatten().filter { it.label.contains(needle, ignoreCase = true) || it.description.contains(needle, ignoreCase = true) }.forEach(itemModel::addElement)
+        }
         description.text = ""
+    }
+
+    /**
+     * Renklendirme (vurgulama): alanlar [..], parametreler ?ad, metin sabitleri '..', fonksiyon adları; parantez ve tırnak
+     * dengesi durum satırında.
+     */
+    private fun highlight() {
+        val highlighter = text.highlighter
+        highlighter.removeAllHighlights()
+        val value = text.text
+        fun paint(regex: Regex, color: java.awt.Color) {
+            val painter = javax.swing.text.DefaultHighlighter.DefaultHighlightPainter(color)
+            regex.findAll(value).forEach { runCatching { highlighter.addHighlight(it.range.first, it.range.last + 1, painter) } }
+        }
+        paint(Regex("""\[[^\]]*]"""), com.intellij.ui.JBColor(java.awt.Color(0xFFF3C4), java.awt.Color(0x5A4A1A)))
+        paint(Regex("""\?[A-Za-z_][A-Za-z0-9_]*"""), com.intellij.ui.JBColor(java.awt.Color(0xE9DDFB), java.awt.Color(0x45365F)))
+        paint(Regex("""'[^']*'"""), com.intellij.ui.JBColor(java.awt.Color(0xDDF3E4), java.awt.Color(0x24452F)))
+        paint(Regex("""\b[A-Z][A-Za-z0-9]*(?=\()"""), com.intellij.ui.JBColor(java.awt.Color(0xDCE8FB), java.awt.Color(0x223A5C)))
+
+        // Denge: tırnak dışındaki parantezler ve köşeli parantezler, tırnak sayısı, şablonda süslü parantezler.
+        var round = 0
+        var square = 0
+        var braces = 0
+        var quoted = false
+        var problem: String? = null
+        for (c in value) {
+            if (c == '\'') quoted = !quoted
+            if (quoted) continue
+            when (c) {
+                '(' -> round++
+                ')' -> if (--round < 0) problem = problem ?: "Unexpected ')'"
+                '[' -> square++
+                ']' -> if (--square < 0) problem = problem ?: "Unexpected ']'"
+                '{' -> braces++
+                '}' -> if (--braces < 0) problem = problem ?: "Unexpected '}'"
+            }
+        }
+        problem = problem ?: when {
+            quoted -> "Unclosed quote (')"
+            round > 0 -> "Missing ')'"
+            square > 0 -> "Missing ']'"
+            mode == ExpressionMode.Template && braces > 0 -> "Missing '}'"
+            else -> null
+        }
+        status.text = problem ?: "✓"
+        status.foreground = if (problem == null) com.intellij.util.ui.UIUtil.getContextHelpForeground() else com.intellij.ui.JBColor.RED
     }
 
     /** İmlecin yerine ekler; şablon kipinde ifade parantez dışındaysa {..} içine alır. */
@@ -169,7 +230,10 @@ internal class ReportExpressionDialog(
             listOf("+", "-", "*", "/", "%", "(", ")", "=", "<>", "<", "<=", ">", ">=", "and", "or", "not").forEach { add(operator(it)) }
         }
         val columns = JPanel(GridLayout(1, 3, JBUI.scale(6), 0)).apply {
-            add(JBScrollPane(categoryList))
+            add(JPanel(BorderLayout(0, JBUI.scale(4))).apply {
+                add(search, BorderLayout.NORTH)
+                add(JBScrollPane(categoryList), BorderLayout.CENTER)
+            })
             add(JBScrollPane(itemList))
             add(JBScrollPane(description))
             preferredSize = Dimension(JBUI.scale(760), JBUI.scale(240))
@@ -178,7 +242,10 @@ internal class ReportExpressionDialog(
             add(JPanel(BorderLayout(0, JBUI.scale(4))).apply {
                 add(com.intellij.ui.components.JBLabel(hint).apply { foreground = com.intellij.util.ui.UIUtil.getContextHelpForeground() }, BorderLayout.NORTH)
                 add(JBScrollPane(text), BorderLayout.CENTER)
-                add(operators, BorderLayout.SOUTH)
+                add(JPanel(BorderLayout()).apply {
+                    add(operators, BorderLayout.CENTER)
+                    add(status, BorderLayout.EAST)
+                }, BorderLayout.SOUTH)
             }, BorderLayout.NORTH)
             add(columns, BorderLayout.CENTER)
         }

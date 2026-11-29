@@ -83,6 +83,7 @@ internal class ToolIcon(private val kind: String) : Icon {
             "report" -> { g2.color = ink; g2.drawRect(3, 1, 10, 14); g2.drawLine(5, 5, 11, 5); g2.drawLine(5, 8, 11, 8); g2.drawLine(5, 11, 9, 11) }
             "rule" -> { g2.color = JBColor(Color(0xF59E0B), Color(0xF59E0B)); g2.drawLine(3, 13, 8, 3); g2.drawLine(8, 3, 13, 13); g2.drawLine(5, 9, 11, 9) }
             "shape" -> { g2.color = ink; g2.drawOval(2, 3, 12, 10) }
+            "richtext" -> { g2.color = ink; g2.font = Font(Font.SERIF, Font.BOLD, 11); g2.drawString("R", 2, 12); g2.color = accent; g2.font = Font(Font.SERIF, Font.ITALIC, 9); g2.drawString("t", 10, 13) }
             "comb" -> { g2.color = ink; g2.drawRect(1, 5, 14, 6); g2.drawLine(5, 5, 5, 11); g2.drawLine(8, 5, 8, 11); g2.drawLine(11, 5, 11, 11) }
             "toc" -> { g2.color = ink; g2.drawLine(2, 4, 14, 4); g2.drawLine(4, 8, 14, 8); g2.drawLine(4, 12, 14, 12); g2.color = accent; g2.fillRect(2, 7, 1, 2); g2.fillRect(2, 11, 1, 2) }
             "crossband" -> { g2.color = accent; g2.drawLine(4, 1, 4, 15); g2.drawLine(12, 1, 12, 15); g2.color = ink; g2.drawLine(1, 5, 15, 5); g2.drawLine(1, 11, 15, 11) }
@@ -559,13 +560,22 @@ internal class FormatBar(private val canvas: ReportCanvas, private val onChanged
     private val size = ComboBox(arrayOf("7", "8", "9", "10", "11", "12", "14", "16", "18", "20", "24", "28", "36")).apply { isEditable = true; prototypeDisplayValue = "36  " }
     private val bold = JToggleButton("B").apply { font = font.deriveFont(Font.BOLD) }
     private val italic = JToggleButton("I").apply { font = font.deriveFont(Font.ITALIC) }
+    private val underline = JToggleButton("U").apply { toolTipText = "Underline" }
+    private val strikeout = JToggleButton("S").apply { toolTipText = "Strikeout" }
+    private val family = ComboBox(arrayOf("", "Helvetica", "Arial", "Times New Roman", "Courier New", "Noto Sans", "Roboto")).apply {
+        isEditable = true
+        toolTipText = "Font family (empty: report font)"
+        prototypeDisplayValue = "Times New Roman"
+    }
+    private val foreColor = JButton("A").apply { toolTipText = "Fore color" }
+    private val backColor = JButton("▇").apply { toolTipText = "Back color" }
     private val alignLeft = JToggleButton("⫷")
     private val alignCenter = JToggleButton("≡")
     private val alignRight = JToggleButton("⫸")
     private var updating = false
 
     init {
-        add(size); add(bold); add(italic)
+        add(family); add(size); add(bold); add(italic); add(underline); add(strikeout); add(foreColor); add(backColor)
         add(separator())
         add(alignLeft.tip("Align text left")); add(alignCenter.tip("Center text")); add(alignRight.tip("Align text right"))
         add(separator())
@@ -582,12 +592,27 @@ internal class FormatBar(private val canvas: ReportCanvas, private val onChanged
         size.addActionListener { if (!updating) apply("Font size") { it["fontSize"] = size.selectedItem?.toString()?.replace(',', '.')?.toDoubleOrNull() } }
         bold.addActionListener { if (!updating) apply("Bold") { it["bold"] = bold.isSelected } }
         italic.addActionListener { if (!updating) apply("Italic") { it["italic"] = italic.isSelected } }
+        underline.addActionListener { if (!updating) apply("Underline") { if (underline.isSelected) it["underline"] = true else it.remove("underline") } }
+        strikeout.addActionListener { if (!updating) apply("Strikeout") { if (strikeout.isSelected) it["strikeout"] = true else it.remove("strikeout") } }
+        family.addActionListener {
+            if (!updating) apply("Font family") { val name = family.selectedItem?.toString()?.trim().orEmpty(); if (name.isEmpty()) it.remove("fontFamily") else it["fontFamily"] = name }
+        }
+        foreColor.addActionListener { chooseColor("color", "Fore color") }
+        backColor.addActionListener { chooseColor("background", "Back color") }
         alignLeft.addActionListener { if (!updating) apply("Align") { it["align"] = "Left" } }
         alignCenter.addActionListener { if (!updating) apply("Align") { it["align"] = "Center" } }
         alignRight.addActionListener { if (!updating) apply("Align") { it["align"] = "Right" } }
     }
 
     private fun <T : JComponent> T.tip(text: String): T = apply { toolTipText = text }
+
+    /** Renk seçici: seçili metin öğelerinin rengi ya da arka planı. */
+    private fun chooseColor(key: String, title: String) {
+        val item = texts().lastOrNull() ?: return
+        val current = item.text(key)?.let { runCatching { Color.decode(it) }.getOrNull() } ?: Color.BLACK
+        val chosen = javax.swing.JColorChooser.showDialog(this, title, current) ?: return
+        apply(title) { it[key] = String.format("#%02X%02X%02X", chosen.red, chosen.green, chosen.blue) }
+    }
 
     private fun separator() = JPanel().apply { preferredSize = java.awt.Dimension(JBUI.scale(8), JBUI.scale(16)); isOpaque = false }
 
@@ -607,7 +632,10 @@ internal class FormatBar(private val canvas: ReportCanvas, private val onChanged
         try {
             val item = texts().lastOrNull()
             val enabled = item != null
-            listOf(size, bold, italic, alignLeft, alignCenter, alignRight).forEach { it.isEnabled = enabled }
+            listOf(family, size, bold, italic, underline, strikeout, foreColor, backColor, alignLeft, alignCenter, alignRight).forEach { it.isEnabled = enabled }
+            family.selectedItem = item?.text("fontFamily") ?: ""
+            underline.isSelected = item?.flag("underline") ?: false
+            strikeout.isSelected = item?.flag("strikeout") ?: false
             size.selectedItem = item?.let { ReportJson.number(it.num("fontSize", 9.0)) } ?: "9"
             bold.isSelected = item?.flag("bold") ?: false
             italic.isSelected = item?.flag("italic") ?: false

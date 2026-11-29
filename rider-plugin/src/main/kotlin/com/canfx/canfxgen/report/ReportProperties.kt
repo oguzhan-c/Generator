@@ -155,6 +155,7 @@ internal class PropertyTable(
         val spec = rows.getOrNull(row) as? PropertySpec ?: return super.getCellEditor(row, column)
         if (spec.expression != ExpressionMode.None) return ExpressionCellEditor(spec)
         if (spec.formatEditor) return FormatCellEditor()
+        if (spec.kind in setOf(PropertyKind.Text, PropertyKind.OptionalText) && spec.read == null && ReportPropertySpecs.isColor(spec.key)) return ColorCellEditor(spec)
         return when (spec.kind) {
             PropertyKind.Bool -> DefaultCellEditor(JBCheckBox())
             PropertyKind.Choice, PropertyKind.OptionalChoice -> DefaultCellEditor(ComboBox((if (spec.kind == PropertyKind.OptionalChoice) listOf("") else emptyList<String>()).plus(spec.options).toTypedArray()))
@@ -192,6 +193,32 @@ internal class PropertyTable(
                 addActionListener {
                     openExpression(spec, field.text)?.let {
                         field.text = it
+                        stopCellEditing()
+                    }
+                }
+            }, java.awt.BorderLayout.EAST)
+        }
+
+        override fun getCellEditorValue(): Any = field.text
+
+        override fun getTableCellEditorComponent(table: JTable, value: Any?, isSelected: Boolean, row: Int, column: Int): Component {
+            field.text = value?.toString() ?: ""
+            return panel
+        }
+    }
+
+    /** Renk alanı (#RRGGBB): metin kutusu + renk seçici. */
+    private inner class ColorCellEditor(private val spec: PropertySpec) : javax.swing.AbstractCellEditor(), TableCellEditor {
+        private val field = JBTextField()
+        private val panel = javax.swing.JPanel(java.awt.BorderLayout()).apply {
+            add(field, java.awt.BorderLayout.CENTER)
+            add(javax.swing.JButton("■").apply {
+                margin = com.intellij.util.ui.JBUI.insets(0, 4)
+                toolTipText = "Choose color"
+                addActionListener {
+                    val current = runCatching { java.awt.Color.decode(field.text.trim()) }.getOrNull() ?: java.awt.Color.BLACK
+                    javax.swing.JColorChooser.showDialog(this@PropertyTable, spec.label, current)?.let { chosen ->
+                        field.text = String.format("#%02X%02X%02X", chosen.red, chosen.green, chosen.blue)
                         stopCellEditing()
                     }
                 }
@@ -297,6 +324,7 @@ internal object ReportPropertySpecs {
         return listOf(
             spec("Data", "Name", parameter, "name", PropertyKind.Text),
             spec("Data", "Type", parameter, "type", PropertyKind.Choice, "String", listOf("String", "Number", "Date", "Boolean")),
+            spec("Data", "Number kind", parameter, "numberKind", PropertyKind.OptionalChoice, options = listOf("Decimal", "Integer", "Float")),
             spec("Data", "Default value", parameter, "defaultValue", PropertyKind.OptionalText),
             spec("Data", "Default (expression)", parameter, "defaultExpression", PropertyKind.OptionalText, expression = ExpressionMode.Expression),
             spec("Data", "Date range", parameter, "range", PropertyKind.Bool, false),
@@ -389,6 +417,11 @@ internal object ReportPropertySpecs {
             spec("Misc", "Title", root, "title", PropertyKind.OptionalText),
             spec("Misc", "Culture", root, "culture", PropertyKind.OptionalText),
             spec("Misc", "Right to left (empty: from culture)", root, "rightToLeft", PropertyKind.OptionalChoice, options = listOf("true", "false")),
+            nested("Appearance", "Report font size (inherited)", root, listOf("defaultStyle"), "fontSize", PropertyKind.OptionalNumber),
+            nested("Appearance", "Report fore color (inherited)", root, listOf("defaultStyle"), "color", PropertyKind.OptionalText),
+            nested("Appearance", "Report font family (inherited)", root, listOf("defaultStyle"), "fontFamily", PropertyKind.OptionalText),
+            nested("Appearance", "Report bold (inherited)", root, listOf("defaultStyle"), "bold", PropertyKind.OptionalChoice, options = listOf("true", "false")),
+            nested("Appearance", "Report italic (inherited)", root, listOf("defaultStyle"), "italic", PropertyKind.OptionalChoice, options = listOf("true", "false")),
             spec("Appearance", "Font family", root, "font", PropertyKind.OptionalText),
             spec("Page", "Paper", page, "size", PropertyKind.Choice, "A4", listOf("A4", "A3", "A5", "Letter", "Legal", "Custom")),
             spec("Page", "Orientation", page, "orientation", PropertyKind.Choice, "Portrait", listOf("Portrait", "Landscape")),
@@ -468,6 +501,7 @@ internal object ReportPropertySpecs {
             nested("Export", "PDF allow modify", root, pdf, "allowModify", PropertyKind.OptionalChoice, options = listOf("true", "false")),
             nested("Export", "PDF show document map", root, pdf, "showDocumentMap", PropertyKind.OptionalChoice, options = listOf("true", "false")),
             nested("Export", "PDF/A-2b (archive; fonts must be embedded)", root, pdf, "pdfA", PropertyKind.OptionalChoice, options = listOf("true", "false")),
+            nested("Export", "Tagged PDF / PDF/UA (accessible; fonts must be embedded)", root, pdf, "tagged", PropertyKind.OptionalChoice, options = listOf("true", "false")),
             nested("Export", "CSV separator (\\t: tab)", root, listOf("exportOptions", "csv"), "separator", PropertyKind.OptionalText),
             nested("Export", "Excel sheet name", root, listOf("exportOptions", "xlsx"), "sheetName", PropertyKind.OptionalText),
             nested("Export", "Excel sheet per page", root, listOf("exportOptions", "xlsx"), "sheetPerPage", PropertyKind.OptionalChoice, options = listOf("true", "false")),
@@ -492,6 +526,10 @@ internal object ReportPropertySpecs {
         add(spec("Behavior", "Visible (expression)", band, "visible", PropertyKind.OptionalText, expression = ExpressionMode.Expression))
         add(spec("Appearance", "Background", band, "background", PropertyKind.OptionalText))
         add(binding(band, "Background", "Background (expression)"))
+        add(spec("Appearance", "Style (fonts inherited by items)", band, "style", PropertyKind.OptionalChoice, options = styles))
+        add(spec("Appearance", "Border width (pt)", band, "borderWidth", PropertyKind.Number, 0.0))
+        add(spec("Appearance", "Border color", band, "borderColor", PropertyKind.OptionalText))
+        add(spec("Appearance", "Border style", band, "borderDash", PropertyKind.Choice, "Solid", DASHES))
         add(spec("Appearance", "Odd row style", band, "oddStyle", PropertyKind.OptionalChoice, options = styles))
         add(spec("Appearance", "Even row style", band, "evenStyle", PropertyKind.OptionalChoice, options = styles))
         if (slot == "detail" || slot.startsWith("groups[")) {
@@ -550,6 +588,15 @@ internal object ReportPropertySpecs {
         add(spec("Layout", "Height (mm)", item, "height", PropertyKind.Number, 6.0))
         add(spec("Behavior", "Visible (expression)", item, "visible", PropertyKind.OptionalText, expression = ExpressionMode.Expression))
         add(spec("Layout", "Anchor vertically", item, "anchorVertical", PropertyKind.Choice, "None", listOf("None", "Top", "Bottom", "Both")))
+        add(spec("Behavior", "Can publish (export to files)", item, "canPublish", PropertyKind.Bool, true))
+        add(spec("Appearance", "Style first (style beats own values)", item, "styleFirst", PropertyKind.Bool, false))
+        add(spec("Accessibility", "Accessible description (alt text)", item, "accessibleDescription", PropertyKind.OptionalText))
+        add(PropertySpec("Rules from rule sheet (name; …)", item, "ruleNames", PropertyKind.OptionalText, category = "Behavior",
+            read = { item["ruleNames"].mutableArr().orEmpty().joinToString("; ") { it.toString() } },
+            write = { text ->
+                val names = text.split(';').map { it.trim() }.filter { it.isNotEmpty() }
+                if (names.isEmpty()) item.remove("ruleNames") else item["ruleNames"] = ArrayList<Any?>(names)
+            }))
         if (item.text("type") != "pagebreak") {
             add(spec("Navigation", "Bookmark", item, "bookmark", PropertyKind.OptionalText, expression = ExpressionMode.Template))
             add(PropertySpec("Bookmark level (empty: auto)", item, "bookmarkLevel", PropertyKind.OptionalNumber, category = "Navigation",
@@ -613,6 +660,13 @@ internal object ReportPropertySpecs {
                 add(spec("Appearance", "Border color", item, "borderColor", PropertyKind.OptionalText, "#000000"))
                 add(spec("Appearance", "Border width (pt)", item, "borderWidth", PropertyKind.Number, 0.5))
             }
+            "richtext" -> {
+                add(spec("Data", "Text (markup or RTF; expressions in braces)", item, "text", PropertyKind.Text, "", expression = ExpressionMode.Template))
+                add(spec("Appearance", "Font family", item, "fontFamily", PropertyKind.OptionalText))
+                add(spec("Appearance", "Font size", item, "fontSize", PropertyKind.OptionalNumber))
+                add(spec("Appearance", "Fore color", item, "color", PropertyKind.OptionalText))
+                add(spec("Appearance", "Text align", item, "align", PropertyKind.OptionalChoice, options = aligns))
+            }
             "toc" -> {
                 add(spec("Data", "Title", item, "title", PropertyKind.OptionalText))
                 add(int(item, "Max level", "maxLevel", 9, "Data"))
@@ -669,6 +723,25 @@ internal object ReportPropertySpecs {
                 add(spec("Axes", "Logarithmic value axis", item, "valueLogarithmic", PropertyKind.Bool, false))
                 add(spec("Axes", "Reverse value axis", item, "valueReversed", PropertyKind.Bool, false))
                 add(spec("Axes", "Reverse categories", item, "categoryReversed", PropertyKind.Bool, false))
+                add(spec("Axes", "Date axis grouping", item, "categoryDateGroup", PropertyKind.Choice, "None", listOf("None", "Day", "Week", "Month", "Quarter", "Year")))
+                add(spec("Appearance", "Pie rotation (degrees)", item, "pieRotation", PropertyKind.Number, 0.0))
+                add(spec("Appearance", "Pie clockwise", item, "pieClockwise", PropertyKind.Bool, true))
+                add(PropertySpec("Annotations (category | series: text; …)", item, "annotations", PropertyKind.OptionalText, category = "Appearance",
+                    read = {
+                        item["annotations"].mutableArr().orEmpty().mapNotNull { it.mutableObj() }.joinToString("; ") { a ->
+                            (a.text("category") ?: "") + (a.text("series")?.let { " | $it" } ?: "") + ": " + (a.text("text") ?: "")
+                        }
+                    },
+                    write = { text ->
+                        // "Şub 2025 | Satış: Kampanya; Mar 2025: Zirve"
+                        val notes = text.split(';').map { it.trim() }.filter { ':' in it }.map { part ->
+                            val head = part.substringBefore(':').trim()
+                            linkedMapOf<String, Any?>("category" to head.substringBefore('|').trim(), "text" to part.substringAfter(':').trim()).apply {
+                                head.substringAfter('|', "").trim().takeIf { it.isNotEmpty() }?.let { put("series", it) }
+                            }
+                        }
+                        if (notes.isEmpty()) item.remove("annotations") else item["annotations"] = ArrayList<Any?>(notes)
+                    }))
                 add(spec("Axes", "Interlaced (striped background)", item, "interlaced", PropertyKind.Bool, false))
                 add(PropertySpec("Constant lines (value color label; …)", item, "constantLines", PropertyKind.OptionalText, category = "Axes",
                     read = {
@@ -821,6 +894,7 @@ internal object ReportPropertySpecs {
                 add(spec("Appearance", "Borders", item, "borderSides", PropertyKind.OptionalText))
                 add(spec("Appearance", "Border style", item, "borderDash", PropertyKind.Choice, "Solid", DASHES))
                 add(spec("Appearance", "Underline", item, "underline", PropertyKind.Bool, false))
+                add(spec("Data", "Excel cell format (e.g. #,##0.00, dd.mm.yyyy)", item, "xlsxFormat", PropertyKind.OptionalText))
                 add(spec("Appearance", "Strikeout", item, "strikeout", PropertyKind.Bool, false))
                 add(spec("Appearance", "Style", item, "style", PropertyKind.OptionalChoice, options = styles))
                 add(spec("Behavior", "Can grow", item, "canGrow", PropertyKind.Bool, true))
@@ -845,6 +919,9 @@ internal object ReportPropertySpecs {
             write = { text -> text.toIntOrNull()?.let { if (it == default) item.remove(key) else item[key] = it } })
 
     private val DASHES = listOf("Solid", "Dash", "Dot", "DashDot")
+
+    /** Renk özelliği mi (renk seçicisi gösterilir). */
+    internal fun isColor(key: String): Boolean = key.contains("color", ignoreCase = true) || key in setOf("background", "fill", "stroke")
 
     /** Matrix grupları "kategori; yıl" diye yazılır; var olan grubun diğer ayarları (tarih aralığı, Top N) korunur. */
     private fun dimensions(label: String, item: MutableMap<String, Any?>, key: String) = PropertySpec(label, item, key, PropertyKind.Text, category = "Data",

@@ -153,7 +153,8 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
                     }
                     return
                 }
-                selectedItem?.takeIf { it.text("type") == "text" }?.let(host::editText)
+                // Yerinde düzenleme (DevExpress'teki gibi): metin kutusunda yazılır; Ctrl+E ifade düzenleyicisini açar.
+                selectedItem?.takeIf { it.text("type") == "text" || it.text("type") == "richtext" }?.let { editInPlace(it) }
             }
         }
         addMouseListener(mouse)
@@ -211,6 +212,67 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
     /** [item] bu panelin (ya da içindeki panellerin) öğesi mi. */
     private fun panelOf(panel: Map<String, Any?>, item: Any?): Boolean =
         panel.text("type") == "panel" && panel["items"].mutableArr().orEmpty().any { it === item || (it.mutableObj()?.let { p -> panelOf(p, item) } == true) }
+
+    /** Açık yerinde düzenleyici (varsa). */
+    private var inPlace: javax.swing.JTextField? = null
+
+    /**
+     * Metni öğenin üstünde açılan kutuda düzenler: Enter kaydeder, Esc vazgeçer, odak çıkınca kaydeder, Ctrl+E Expression
+     * Editor'u açar. Çok satırlı metin (satır sonu içeren) ifade düzenleyicisinde düzenlenir.
+     */
+    fun editInPlace(item: MutableMap<String, Any?>) {
+        val current = item.text("text") ?: ""
+        val layout = layouts().firstOrNull { it.ref.slot == selectedSlot } ?: return
+        if ('\n' in current) {
+            host.editText(item)
+            return
+        }
+        finishInPlace(commit = false)
+        val r = bounds(item, layout)
+        val field = javax.swing.JTextField(current)
+        fun commit(save: Boolean) {
+            if (inPlace !== field) return
+            inPlace = null
+            remove(field)
+            repaint()
+            if (save && field.text != current) {
+                item["text"] = field.text
+                host.changed("Edit text")
+            }
+            requestFocusInWindow()
+        }
+        field.setBounds(r.x, r.y, maxOf(r.width, JBUI.scale(60)), maxOf(r.height, field.preferredSize.height))
+        field.addActionListener { commit(true) }
+        field.addFocusListener(object : java.awt.event.FocusAdapter() {
+            override fun focusLost(e: java.awt.event.FocusEvent) = commit(true)
+        })
+        field.inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "cancel")
+        field.actionMap.put("cancel", object : AbstractAction() {
+            override fun actionPerformed(e: ActionEvent) = commit(false)
+        })
+        field.inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_E, java.awt.Toolkit.getDefaultToolkit().menuShortcutKeyMaskEx), "expression")
+        field.actionMap.put("expression", object : AbstractAction() {
+            override fun actionPerformed(e: ActionEvent) {
+                commit(true)
+                host.editText(item)
+            }
+        })
+        setLayout(null)
+        add(field)
+        inPlace = field
+        field.requestFocusInWindow()
+        field.selectAll()
+    }
+
+    private fun finishInPlace(commit: Boolean) {
+        val field = inPlace ?: return
+        if (!commit) {
+            inPlace = null
+            remove(field)
+        } else {
+            field.postActionEvent()
+        }
+    }
 
     /** Panelin içinde noktadaki öğe (üstteki); konumlar panele göre. */
     private fun childAt(panel: Map<String, Any?>, layout: BandLayout, p: Point): MutableMap<String, Any?>? =
@@ -475,6 +537,8 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
             "shape" -> paintShape(g2, item, r)
             "comb" -> paintComb(g2, item, r)
             "toc" -> paintContents(g2, item, r)
+            // Zengin metin: işaretleme / RTF denetim sözcükleri atılıp düz metin gösterilir.
+            "richtext" -> paintText(g2, LinkedHashMap(item).apply { put("text", plainRich(item.text("text") ?: "")) }, r)
             "table" -> paintTable(g2, item, r)
             "matrix" -> placeholder(g2, r, "Matrix", matrixSummary(item))
             "chart" -> paintChart(g2, item, r)
@@ -577,6 +641,15 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
     }
 
     /** Panel: çerçeve / arka plan ve içindeki öğeler (konumları panele göre; yüzeyde seçilmez). */
+    /** Zengin metnin yaklaşık düz hali (yüzeyde önizleme): etiketler ve RTF denetim sözcükleri atılır. */
+    private fun plainRich(text: String): String =
+        if (text.trimStart().startsWith("{\\rtf")) {
+            text.replace(Regex("""\{\\\*[^{}]*}|\{\\(fonttbl|colortbl|stylesheet)[^{}]*(\{[^{}]*}[^{}]*)*}"""), "")
+                .replace(Regex("""\\par[d]?\b"""), "\n").replace(Regex("""\\[a-z]+-?\d* ?"""), "").replace("{", "").replace("}", "").trim()
+        } else {
+            text.replace(Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE), "\n").replace(Regex("""</?(b|i|u|s|color|size)(=[^>]*)?>""", RegexOption.IGNORE_CASE), "")
+        }
+
     /** Kesik çizgi deseni: `Dash`, `Dot`, `DashDot` (çizgi kalınlığına göre). */
     private fun dashed(width: Float, dash: String?): BasicStroke {
         val w = maxOf(1f, width)
@@ -1494,6 +1567,9 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
             }
             insert.isEnabled = missing.isNotEmpty() || details.isNotEmpty()
             menu.add(insert)
+            menu.add(JMenuItem("Insert Sub-Band").apply {
+                addActionListener { model.addSubBand(layout.ref.slot); host.changed("Insert sub-band") }
+            })
             menu.add(JMenuItem("Delete Band").apply {
                 addActionListener { model.removeBand(layout.ref.slot); select(null, null); host.changed("Delete ${layout.ref.label}") }
             })
@@ -1578,7 +1654,7 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
         val TOOL_GROUPS: List<Pair<String, List<Pair<String, String>>>> = listOf(
             "Basic Controls" to listOf(
                 "text" to "Label", "checkbox" to "Check Box", "image" to "Picture Box", "panel" to "Panel", "table" to "Table",
-                "pageinfo" to "Page Info", "pagebreak" to "Page Break", "comb" to "Character Comb",
+                "pageinfo" to "Page Info", "pagebreak" to "Page Break", "comb" to "Character Comb", "richtext" to "Rich Text",
             ),
             "Graphics" to listOf("line" to "Line", "rectangle" to "Rectangle", "shape" to "Shape"),
             "Data Visualization" to listOf(

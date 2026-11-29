@@ -85,6 +85,7 @@ internal class ChartSeriesDialog(project: Project, series: List<Any?>, private v
 
     private val keys = listOf(
         "value" to "Value (Sum([amount]), Count() …)", "caption" to "Caption", "color" to "Color (#RRGGBB)", "weight" to "Bubble size (aggregate)",
+        "filter" to "Filter (row expression)", "secondaryAxis" to "Secondary axis (true / false)",
     )
 
     private val tableModel = object : AbstractTableModel() {
@@ -92,10 +93,15 @@ internal class ChartSeriesDialog(project: Project, series: List<Any?>, private v
         override fun getColumnCount() = keys.size
         override fun getColumnName(column: Int) = keys[column].second
         override fun isCellEditable(row: Int, column: Int) = true
-        override fun getValueAt(row: Int, column: Int): Any = rows[row].text(keys[column].first) ?: ""
+        override fun getValueAt(row: Int, column: Int): Any = rows[row][keys[column].first]?.toString() ?: ""
         override fun setValueAt(value: Any?, row: Int, column: Int) {
             val text = value?.toString()?.trim().orEmpty()
-            if (text.isEmpty()) rows[row].remove(keys[column].first) else rows[row][keys[column].first] = text
+            val key = keys[column].first
+            when {
+                text.isEmpty() || (key == "secondaryAxis" && !text.toBoolean()) -> rows[row].remove(key)
+                key == "secondaryAxis" -> rows[row][key] = true
+                else -> rows[row][key] = text
+            }
             fireTableRowsUpdated(row, row)
         }
     }

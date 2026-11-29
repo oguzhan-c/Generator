@@ -43,7 +43,11 @@ internal class ReportModel(val root: MutableMap<String, Any?>) {
     /** Bantlar basılış düzeninde: rapor başlığı, sayfa başlığı, grup başlıkları, detay, grup altlıkları, rapor altlığı, sayfa altlığı, veri yok. */
     fun bands(): List<BandRef> = buildList {
         fun band(slot: String, label: String, value: Any?, page: Boolean = false) {
-            value.mutableObj()?.let { add(BandRef(slot, label, it, page)) }
+            value.mutableObj()?.let { owner ->
+                add(BandRef(slot, label, owner, page))
+                // Alt bantlar (SubBands): bandın hemen altında.
+                owner["subBands"].mutableArr()?.forEachIndexed { i, sub -> band("$slot.subBands[$i]", "$label: Sub-Band ${i + 1}", sub, page) }
+            }
         }
         band("reportHeader", "Report Header", root["reportHeader"])
         band("pageHeader", "Page Header", root["pageHeader"], page = true)
@@ -125,7 +129,22 @@ internal class ReportModel(val root: MutableMap<String, Any?>) {
         if (root[slot] == null) root[slot] = band
     }
 
+    /** Alt bant ekler (DevExpress'teki Insert Sub-Band): 6 mm, öğesiz. */
+    fun addSubBand(slot: String) {
+        val owner = band(slot)?.band ?: return
+        val list = owner["subBands"].mutableArr() ?: arrayListOf<Any?>().also { owner["subBands"] = it }
+        list.add(linkedMapOf<String, Any?>("height" to 6.0, "items" to arrayListOf<Any?>()))
+    }
+
     fun removeBand(slot: String) {
+        Regex("""(.+)\.subBands\[(\d+)]""").matchEntire(slot)?.let { match ->
+            val owner = band(match.groupValues[1])?.band ?: return
+            val list = owner["subBands"].mutableArr() ?: return
+            val index = match.groupValues[2].toInt()
+            if (index in list.indices) list.removeAt(index)
+            if (list.isEmpty()) owner.remove("subBands")
+            return
+        }
         detailOf(slot)?.let { (_, detail, rest) ->
             ReportModel(detail["report"].mutableObj() ?: return).removeBand(rest)
             return
@@ -187,6 +206,7 @@ internal class ReportModel(val root: MutableMap<String, Any?>) {
             "sparkline" -> linkedMapOf("type" to "sparkline", "x" to x, "y" to y, "width" to 30.0, "height" to 8.0, "value" to "", "view" to "Line")
             "gauge" -> linkedMapOf("type" to "gauge", "x" to x, "y" to y, "width" to 35.0, "height" to 22.0, "value" to "0", "kind" to "Circular", "maximum" to 100.0)
             "shape" -> linkedMapOf("type" to "shape", "x" to x, "y" to y, "width" to 20.0, "height" to 20.0, "kind" to "Ellipse")
+            "richtext" -> linkedMapOf("type" to "richtext", "x" to x, "y" to y, "width" to minOf(80.0, width), "height" to 12.0, "text" to "<b>Rich</b> text")
             "comb" -> linkedMapOf("type" to "comb", "x" to x, "y" to y, "width" to 50.0, "height" to 6.0, "text" to "")
             "toc" -> linkedMapOf("type" to "toc", "x" to 0.0, "y" to y, "width" to width, "height" to 30.0, "title" to "Contents")
             "subreport" -> linkedMapOf("type" to "subreport", "x" to x, "y" to y, "width" to minOf(150.0, width), "height" to 10.0, "reportName" to "", "parameters" to linkedMapOf<String, Any?>())

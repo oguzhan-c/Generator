@@ -642,6 +642,15 @@ internal class ReportDesignerPanel(
         changed("Chart series")
     }
 
+    /** Kural sayfası (adlı kurallar). */
+    private fun editRuleSheet() {
+        val current = model ?: return
+        val dialog = ReportRuleSheetDialog(project, current.root["ruleSheet"].mutableObj().orEmpty(), styleNames()) { openExpression(ExpressionMode.Expression, "Condition", it) }
+        if (!dialog.showAndGet()) return
+        if (dialog.result.isEmpty()) current.root.remove("ruleSheet") else current.root["ruleSheet"] = dialog.result
+        changed("Rule sheet")
+    }
+
     /** Çapraz bant öğeleri tablosu. */
     private fun editCrossBands() {
         val current = model ?: return
@@ -854,6 +863,7 @@ internal class ReportDesignerPanel(
             add(Separator.create())
             add(action("Styles…", "Named styles used by items and formatting rules", AllIcons.General.Settings) { editStyles() })
             add(action("Report Wizard…", "Builds a report from a data source, fields, groups and summaries", AllIcons.Actions.Lightning) { runWizard() })
+            add(action("Rule Sheet…", "Named formatting rules that items use by name", AllIcons.General.Filter) { editRuleSheet() })
             add(action("Parameters…", "Report parameters: types, defaults, values and cascading lookups", AllIcons.Nodes.Parameter) { editParameters() })
             add(action("Filter…", "Visual filter editor for the report's rows (FilterExpression)", AllIcons.General.Filter) { editFilter() })
             add(action("Translations…", "Texts of the report in other languages", AllIcons.Actions.Edit) { editTranslations() })
