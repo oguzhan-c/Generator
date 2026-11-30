@@ -37,9 +37,7 @@ compute_version() {
 }
 compute_version
 
-# MSBuildTreatWarningsAsErrors restore'da kapalı: açıkken NuGet uyarısı hataya döner ama mesajı yazılmaz ("RestoreTask
-# returned false but did not log an error"). NuGet uyarıları TreatWarningsAsErrors ile yine hata olur, kodu ve mesajıyla.
-restore() { log "restore"; dotnet restore CanFx.Generator.slnx -p:MSBuildTreatWarningsAsErrors=false; }
+restore() { log "restore"; dotnet restore CanFx.Generator.slnx; }
 
 build() {
   log "build ($CONFIGURATION, sürüm $VERSION)"
