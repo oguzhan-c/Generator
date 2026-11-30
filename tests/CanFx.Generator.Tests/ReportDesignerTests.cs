@@ -172,7 +172,32 @@ public sealed class ReportDesignerTests
         Assert.Equal("PK", System.Text.Encoding.ASCII.GetString(File.ReadAllBytes(xlsx.Path), 0, 2)); // zip
         Assert.Equal(5, File.ReadAllLines(csv.Path).Count(l => l.Length > 0));
         Assert.Contains(csv.Warnings, w => w.Contains("Noto Sans", StringComparison.Ordinal));
-        Assert.Throws<GeneratorException>(() => ReportDesigner.Preview(solution.Root, file, new ReportPreviewOptions { Format = "docx" }));
+        ReportPreview xls = ReportDesigner.Preview(solution.Root, file, new ReportPreviewOptions { Count = 5, Format = "xls", Output = Path.Combine(solution.Root, "liste.xls") });
+        Assert.Equal("D0CF11E0", Convert.ToHexString(File.ReadAllBytes(xls.Path), 0, 4)); // Excel 97-2003 bileşik belge
+        Assert.Throws<GeneratorException>(() => ReportDesigner.Preview(solution.Root, file, new ReportPreviewOptions { Format = "bmp" }));
+    }
+
+    [Fact]
+    public void Inherited_reports_are_validated_and_previewed_merged()
+    {
+        using TestSolution solution = Solution();
+        var baseReport = new ReportDocument
+        {
+            Name = "Temel",
+            DataSource = "orders",
+            PageHeader = new ReportBand { Height = 8, Items = [new TextItem { Name = "Antet", Text = "SIRKET ANTETI", Width = 80 }] },
+            Detail = new ReportBand { Height = 6, Items = [new TextItem { Text = "{[customer]}", Width = 40 }] },
+        };
+        solution.Write("src/Shop.Persistence/Reports/Temel.cfxreport", ReportDocumentJson.Serialize(baseReport));
+        solution.Write("src/Shop.Persistence/Reports/Fatura.cfxreport", ReportDocumentJson.Serialize(new ReportDocument { Name = "Fatura", BaseReport = "Temel", Title = "Fatura" }));
+        string file = Path.Combine(solution.Root, "src/Shop.Persistence/Reports/Fatura.cfxreport");
+
+        Assert.Empty(ReportDesigner.Validate(solution.Root, file)); // kaynak ve bantlar temelden
+        ReportPreview preview = ReportDesigner.Preview(solution.Root, file, new ReportPreviewOptions { Count = 3, Output = Path.Combine(solution.Root, "fatura.html") });
+        Assert.Contains("SIRKET ANTETI", File.ReadAllText(preview.Path), StringComparison.Ordinal);
+
+        solution.Write("src/Shop.Persistence/Reports/Yetim.cfxreport", ReportDocumentJson.Serialize(new ReportDocument { Name = "Yetim", BaseReport = "Yok" }));
+        Assert.Single(ReportDesigner.Validate(solution.Root, Path.Combine(solution.Root, "src/Shop.Persistence/Reports/Yetim.cfxreport")));
     }
 
     [Fact]

@@ -143,6 +143,13 @@ public static class PersistenceServiceRegistration
             collection.AddDirectory(fonts);
             reporting.AddFonts(collection);
         }
+
+        // Google Fonts: tasarımcı bütün aileleri listeler, seçilen aile arka planda iner (önbellek klasörü: Reporting:FontCache).
+        reporting.AddGoogleFonts(o =>
+        {
+            if (configuration["Reporting:FontCache"] is { Length: > 0 } cache)
+                o.CacheDirectory = cache;
+        });
 #endif
 #if (MultiTenancy)
 

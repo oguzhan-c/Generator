@@ -342,14 +342,16 @@ int ReportCommand(Arguments a)
         {
             string file = ReportFile(a);
             string format = a.Option("format") ?? "html";
-            if (format is not ("html" or "pdf" or "xlsx" or "csv" or "docx"))
-                throw new GeneratorException($"--format html, pdf, xlsx, csv ya da docx olmalı: {format}");
+            if (format is not ("html" or "pdf" or "xlsx" or "xls" or "csv" or "docx" or "rtf" or "mht" or "txt" or "text"))
+                throw new GeneratorException($"--format html, pdf, xlsx, xls, csv, docx, rtf, mht ya da txt olmalı: {format}");
             var options = new ReportPreviewOptions
             {
                 Count = a.Option("count") is { } c ? int.TryParse(c, out int count) && count >= 0 ? count : throw new GeneratorException($"--count sıfır ya da pozitif olmalı: {c}") : 50,
                 Seed = a.Option("seed") is { } sd ? ulong.TryParse(sd, out ulong seed) ? seed : throw new GeneratorException($"--seed pozitif bir tam sayı olmalı: {sd}") : CanFx.FakeData.Fake.DefaultSeed,
                 Format = format,
                 Fonts = a.Option("fonts"),
+                DownloadFonts = a.Flag("download-fonts"),
+                FontCache = a.Option("font-cache"),
                 Culture = a.Option("culture"),
                 Output = a.Option("output"),
                 Parameters = ReportDesigner.ParseParameters(a.Option("params")),
@@ -360,6 +362,28 @@ int ReportCommand(Arguments a)
             Console.WriteLine($"✅ {preview.Path} ({preview.Pages} sayfa, {preview.Rows} satır)");
             foreach (string warning in preview.Warnings)
                 Console.WriteLine(Warn("⚠ " + warning));
+            return 0;
+        }
+
+        case "fonts":
+        {
+            // Google Fonts: liste (--search) ya da indirme (--install <aile>); önbellek --font-cache.
+            if (a.Option("install") is { Length: > 0 } family)
+            {
+                bool installed = ReportDesigner.InstallGoogleFont(family, a.Option("font-cache"));
+                if (a.Json)
+                    return PrintJson(new { ok = installed, family, error = installed ? null : $"'{family}' Google Fonts'ta yok ya da indirilemedi." });
+                Console.WriteLine(installed ? $"✅ {family} indirildi." : Warn($"❌ '{family}' Google Fonts'ta yok ya da indirilemedi."));
+                return installed ? 0 : 1;
+            }
+
+            IReadOnlyList<CanFx.Reporting.Documents.ReportFontFamilyInfo> families = ReportDesigner.GoogleFonts(a.Option("search"), a.Option("font-cache"));
+            if (a.Json)
+                return PrintJson(new { ok = true, families = families.Select(f => new { f.Family, f.Category, f.Installed, f.Variants }) });
+            foreach (CanFx.Reporting.Documents.ReportFontFamilyInfo font in families.Take(200))
+                Console.WriteLine($"   {font.Family,-36} {Dim(font.Category)}{(font.Installed ? "  ✓" : string.Empty)}");
+            if (families.Count > 200)
+                Console.WriteLine(Dim($"   … {families.Count - 200} aile daha (--search ile daraltın)"));
             return 0;
         }
 
@@ -1006,9 +1030,12 @@ static string ReportHelp() => """
                                   Persistence/Reports); projeye EmbeddedResource satırı eklenir. --preview, --force
         validate <dosya>          Bütün hatalar (çalışma zamanıyla aynı denetim; alt raporlar dahil)
         preview <dosya>           Sahte veriyle önizleme (alan adından tür tahmini, CanFx.FakeData): --count <N> (50),
-                                  --seed <N>, --format html|pdf|xlsx|csv|docx, --culture <kültür>, --output <dosya>,
+                                  --seed <N>, --format html|pdf|xlsx|xls|csv|docx|rtf|mht|txt, --culture <kültür>, --output <dosya>,
                                   --params "baslangic=2025-01-01; ulke=TR", --fonts <klasör> (varsayılan: ilk
-                                  Fonts klasörü; .ttf dosyaları PDF'e gömülür)
+                                  Fonts klasörü; .ttf dosyaları PDF'e gömülür), --download-fonts (eksik aileler
+                                  Google Fonts'tan), --font-cache <klasör>
+        fonts                     Google Fonts kataloğu: --search <ad>; --install <aile> indirir (önbellek:
+                                  --font-cache <klasör>, varsayılan uygulamanınkiyle aynı)
 
     ORTAK:
         --project <klasör>        Çözüm (varsayılan: dosyanın ya da çalışılan klasörün çözümü)

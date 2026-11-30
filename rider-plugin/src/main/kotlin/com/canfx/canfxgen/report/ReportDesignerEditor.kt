@@ -158,7 +158,7 @@ internal class ReportDesignerPanel(
 
     private fun escapeHtml(text: String) = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
-    private val properties = PropertyTable({ changed(it) }, { spec, current -> openExpression(spec.expression, spec.label, current) })
+    private val properties = PropertyTable({ changed(it) }, { spec, current -> openExpression(spec.expression, spec.label, current) }, { current -> pickFont(current) })
     private val objects = ComboBox<ObjectEntry>()
     private val fieldList = FieldListPanel(project, { addFromList(it) }, { changed(it) })
     private val explorer = ReportExplorerPanel({ slot, item -> if (!selecting) canvas.select(slot, item) }) { node ->
@@ -400,7 +400,7 @@ internal class ReportDesignerPanel(
             many -> ReportPropertySpecs.multi(canvas.selection.toList(), styleNames())
             item != null -> ReportPropertySpecs.item(item, styleNames())
             band != null -> ReportPropertySpecs.band(current, band, styleNames(), sources.map { it.name })
-            else -> ReportPropertySpecs.report(current, sources.map { it.name })
+            else -> ReportPropertySpecs.report(current, sources.map { it.name }, reportNames.filter { it != current.root.text("name") && it != file.nameWithoutExtension })
         })
     }
 
@@ -452,6 +452,13 @@ internal class ReportDesignerPanel(
                 group.add(toggle("Word Wrap", item, "wordWrap", true))
             }
             "table" -> {
+                group.add(action("Edit Cells…", "Rows and cells: text, merged columns / rows (col span, row span), alignment, colors", AllIcons.Actions.Edit) {
+                    val dialog = ReportTableDialog(project, item) { openExpression(ExpressionMode.Template, "Cell text", it) }
+                    if (!dialog.showAndGet()) return@action
+                    item["rows"] = dialog.result
+                    item["height"] = mm(dialog.result.mapNotNull { it.mutableObj() }.sumOf { it.num("height", 6.0) })
+                    changed("Edit table cells")
+                })
                 group.add(action("Add Row", "Adds an empty row under the table", AllIcons.General.Add) {
                     val columns = item["columns"].mutableArr()?.size ?: 1
                     item["rows"].mutableArr()?.add(linkedMapOf<String, Any?>("cells" to ArrayList<Any?>(List(columns) { linkedMapOf<String, Any?>("text" to "") })))
@@ -494,10 +501,26 @@ internal class ReportDesignerPanel(
                 group.add(toggle("Show Values", item, "showValues", false))
                 group.add(toggle("Show Legend", item, "showLegend", true))
             }
+            "pdf" -> {
+                group.add(action("Load PDF…", "Embeds a PDF file into the item (its pages are printed as report pages)", AllIcons.Actions.MenuOpen) {
+                    val chosen = com.intellij.openapi.fileChooser.FileChooser.chooseFile(
+                        com.intellij.openapi.fileChooser.FileChooserDescriptorFactory.singleFile().withFileFilter { it.extension?.lowercase() == "pdf" },
+                        project, null,
+                    ) ?: return@action
+                    item["data"] = java.util.Base64.getEncoder().encodeToString(chosen.contentsToByteArray())
+                    item.remove("source")
+                    changed("Load PDF")
+                })
+                group.add(action("PDF Source…", "Expression giving the PDF per row (byte[] field, base64, report image name)", null) {
+                    val source = openExpression(ExpressionMode.Expression, "PDF source", item.text("source") ?: "") ?: return@action
+                    if (source.isBlank()) item.remove("source") else item["source"] = source
+                    changed("PDF source")
+                })
+            }
             "image" -> {
                 group.add(action("Load Image…", "Embeds a PNG / JPEG / GIF / BMP file into the item", AllIcons.Actions.MenuOpen) {
                     val chosen = com.intellij.openapi.fileChooser.FileChooser.chooseFile(
-                        com.intellij.openapi.fileChooser.FileChooserDescriptorFactory.createSingleFileDescriptor()
+                        com.intellij.openapi.fileChooser.FileChooserDescriptorFactory.singleFile()
                             .withFileFilter { it.extension?.lowercase() in setOf("png", "jpg", "jpeg", "gif", "bmp") },
                         project, null,
                     ) ?: return@action
@@ -862,6 +885,24 @@ internal class ReportDesignerPanel(
         }, 600)
     }
 
+    /**
+     * Yazı tipi seçici (Google Fonts): katalog canfxgen'den; seçilen aile indirilmemişse arka planda iner (önizleme
+     * `--download-fonts` ile aynı önbelleği kullanır).
+     */
+    private fun pickFont(current: String): String? {
+        val families = ReportFontDialog.load(project, directory) ?: return null
+        val dialog = ReportFontDialog(project, families, current)
+        if (!dialog.showAndGet()) return null
+        val chosen = dialog.result ?: return null
+        if (families.firstOrNull { it.family == chosen }?.installed != true) {
+            status("Downloading $chosen from Google Fonts…")
+            ReportFontDialog.install(directory, chosen) { ok, error ->
+                if (!project.isDisposed) status(if (ok) "$chosen downloaded (Google Fonts)." else "⚠ $chosen could not be downloaded: ${error ?: "unknown error"}")
+            }
+        }
+        return chosen
+    }
+
     private fun runPreview(pdf: Boolean) = runPreview(if (pdf) "pdf" else "html")
 
     /** Önizleme: html IDE içinde (JCEF), diğer biçimler (pdf, xlsx, csv, docx) sistemin uygulamasıyla açılır. */
@@ -870,7 +911,7 @@ internal class ReportDesignerPanel(
         val pdf = format != "html"
         val output = File(System.getProperty("java.io.tmpdir"), "canfx-report-preview/${file.nameWithoutExtension}.$format")
         ApplicationManager.getApplication().executeOnPooledThread {
-            val result = CanGenRunner.run(directory, "report", "preview", file.path, "--format", format, "--output", output.path, "--lang", language)
+            val result = CanGenRunner.run(directory, "report", "preview", file.path, "--format", format, "--output", output.path, "--lang", language, "--download-fonts")
             ApplicationManager.getApplication().invokeLater({
                 if (!result.ok) {
                     Messages.showErrorDialog(project, result.error ?: "canfxgen report preview failed.", "Report Preview")
@@ -900,12 +941,9 @@ internal class ReportDesignerPanel(
 
         val bands = DefaultActionGroup("Bands", true).apply {
             templatePresentation.icon = AllIcons.Actions.GroupBy
-            for ((slot, label) in listOf(
-                "reportHeader" to "Report Header", "pageHeader" to "Page Header", "detail" to "Detail",
-                "reportFooter" to "Report Footer", "pageFooter" to "Page Footer", "noData" to "No Data",
-            )) {
+            for ((slot, label) in ReportModel.FIXED_BANDS) {
                 add(object : ToggleAction(label), DumbAware {
-                    override fun isSelected(e: AnActionEvent) = model?.root?.get(slot) != null
+                    override fun isSelected(e: AnActionEvent) = model?.band(slot) != null
                     override fun setSelected(e: AnActionEvent, state: Boolean) {
                         val current = model ?: return
                         if (state) current.addBand(slot) else current.removeBand(slot)
@@ -946,6 +984,9 @@ internal class ReportDesignerPanel(
             add(action("Preview PDF", "Renders the report with fake data as PDF", AllIcons.Actions.Download) { runPreview(pdf = true) })
             add(action("Preview Excel", "Renders the report with fake data as an Excel file", AllIcons.FileTypes.Text) { runPreview("xlsx") })
             add(action("Preview Word", "Renders the report with fake data as a Word (DOCX) file", AllIcons.FileTypes.Text) { runPreview("docx") })
+            add(action("Preview Excel 97-2003", "Renders the report with fake data as an Excel 97-2003 (XLS) file", AllIcons.FileTypes.Text) { runPreview("xls") })
+            add(action("Preview RTF", "Renders the report with fake data as a Rich Text (RTF) file", AllIcons.FileTypes.Text) { runPreview("rtf") })
+            add(action("Preview Text", "Renders the report with fake data as a plain text file", AllIcons.FileTypes.Text) { runPreview("txt") })
             add(action("Validate", "Checks the report with the runtime engine (canfxgen report validate)", AllIcons.Actions.Checked) { scheduleValidate() })
             add(Separator.create())
             add(bands)

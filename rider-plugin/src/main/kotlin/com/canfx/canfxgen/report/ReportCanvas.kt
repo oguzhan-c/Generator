@@ -357,6 +357,7 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
             grid(g2, layout, width)
             g2.color = JBColor(Color(0xC4C8D0), Color(0xC4C8D0))
             g2.drawRect(left, layout.top, width, layout.height)
+            paintVerticalLimit(g2, layout)
 
             val clip = g2.clip
             g2.clipRect(left, layout.top, width + 1, layout.height + 1)
@@ -393,6 +394,21 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
         paintRulers(g2, layouts, width)
     }
 
+    /** Dikey bandın sütun genişliği: kesik dikey çizgi (öğeler bu genişlik içinde kalmalı), dışı hafif gölgeli. */
+    private fun paintVerticalLimit(g2: Graphics2D, layout: BandLayout) {
+        val key = layout.ref.slot.removePrefix("verticalBands.").takeIf { layout.ref.slot.startsWith("verticalBands.") } ?: return
+        val limit = left + px(verticalWidth(key, if (key == "header") 40.0 else 30.0))
+        val right = left + px(host.model?.contentWidth ?: 0.0)
+        if (limit < right) {
+            g2.color = JBColor(Color(0, 0, 0, 18), Color(255, 255, 255, 18))
+            g2.fillRect(limit, layout.top, right - limit, layout.height)
+        }
+        g2.color = JBColor(Color(0x2F7BEE), Color(0x4A8FF5))
+        g2.stroke = BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, floatArrayOf(4f, 3f), 0f)
+        g2.drawLine(limit, layout.top, limit, layout.top + layout.height)
+        g2.stroke = BasicStroke(1f)
+    }
+
     /** DevExpress'teki bant şeridi: ▼/▶ daralt, renkli simge, ad ve ne zaman basıldığı. */
     private fun paintBandHeader(g2: Graphics2D, layout: BandLayout, width: Int) {
         val selectedBand = layout.ref.slot == selectedSlot && selection.isEmpty()
@@ -419,6 +435,11 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
     }
 
     private fun describe(ref: BandRef): String = when {
+        ref.slot == "topMargin" -> "[inside the top margin of every page]"
+        ref.slot == "bottomMargin" -> "[inside the bottom margin of every page]"
+        ref.slot == "verticalBands.header" -> "[first column of every strip, ${ReportJson.number(verticalWidth("header", 40.0))} mm]"
+        ref.slot == "verticalBands.detail" -> "[one column per row, ${ReportJson.number(verticalWidth("detail", 30.0))} mm]"
+        ref.slot == "verticalBands.total" -> "[after the last row: totals, ${ReportJson.number(verticalWidth("total", 30.0))} mm]"
         ref.slot == "reportHeader" -> "[once, at the start]"
         ref.slot == "pageHeader" -> "[on every page]"
         ref.slot == "detail" -> "[once per row]"
@@ -429,6 +450,10 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
         ref.slot.endsWith(".footer") -> "[after each group: group totals]"
         else -> ""
     }
+
+    /** Dikey bandın sütun genişliği (mm). */
+    private fun verticalWidth(key: String, default: Double): Double =
+        host.model?.root?.get("verticalBands").mutableObj()?.num("${key}Width", default) ?: default
 
     private fun flags(band: Map<String, Any?>): String = buildList {
         if (!band.flag("keepTogether", true)) add("can break")
@@ -478,13 +503,30 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
             g2.fillRect(left + px(from), top, maxOf(1, px(to - from)), ruler)
         }
         g2.color = tick
-        var mm = 0
-        while (px(mm.toDouble()) <= width) {
-            val x = left + px(mm.toDouble())
-            val length = when { mm % 10 == 0 -> ruler / 2; mm % 5 == 0 -> ruler / 3; else -> ruler / 6 }
-            if (zoom >= 1.0 || mm % 5 == 0) g2.drawLine(x, top + ruler - length, x, top + ruler)
-            if (mm % 10 == 0 && mm > 0) g2.drawString((mm / 10).toString(), x + JBUI.scale(2), top + JBUI.scale(10))
-            mm++
+        val unit = host.model?.root?.text("unit") ?: "Millimeter"
+        if (unit == "Inch" || unit == "HundredthsOfAnInch") {
+            // İnç cetveli: 1/8 inç çentikler, her inçte sayı.
+            var eighth = 0
+            while (px(eighth * 25.4 / 8) <= width) {
+                val x = left + px(eighth * 25.4 / 8)
+                val length = when { eighth % 8 == 0 -> ruler / 2; eighth % 4 == 0 -> ruler / 3; else -> ruler / 6 }
+                if (zoom >= 1.0 || eighth % 2 == 0) g2.drawLine(x, top + ruler - length, x, top + ruler)
+                if (eighth % 8 == 0 && eighth > 0) g2.drawString("${eighth / 8}\"", x + JBUI.scale(2), top + JBUI.scale(10))
+                eighth++
+            }
+        } else {
+            // Metrik cetvel: mm çentikler, her cm'de sayı (Pixel biriminde 96 dpi px).
+            var mm = 0
+            while (px(mm.toDouble()) <= width) {
+                val x = left + px(mm.toDouble())
+                val length = when { mm % 10 == 0 -> ruler / 2; mm % 5 == 0 -> ruler / 3; else -> ruler / 6 }
+                if (zoom >= 1.0 || mm % 5 == 0) g2.drawLine(x, top + ruler - length, x, top + ruler)
+                if (mm % 10 == 0 && mm > 0) {
+                    val label = if (unit == "Pixel") Math.round(mm * 96 / 25.4).toString() else (mm / 10).toString()
+                    g2.drawString(label, x + JBUI.scale(2), top + JBUI.scale(10))
+                }
+                mm++
+            }
         }
         g2.drawLine(visible.x, top + ruler, visible.x + visible.width, top + ruler)
 
@@ -543,6 +585,11 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
             "matrix" -> placeholder(g2, r, "Matrix", matrixSummary(item))
             "chart" -> paintChart(g2, item, r)
             "image" -> paintImage(g2, item, r)
+            "pdf" -> placeholder(g2, r, "PDF Content", when {
+                !item.text("source").isNullOrBlank() -> "source: " + item.text("source")
+                !item.text("data").isNullOrBlank() -> "embedded PDF" + (item.text("pageRange")?.let { ", pages $it" } ?: "") + if (item.flag("generateOwnPages", true)) ", own pages" else ", first page"
+                else -> "(load a PDF)"
+            })
             "subreport" -> placeholder(g2, r, "Subreport", item.text("reportName")?.takeIf { it.isNotBlank() } ?: if (item["report"] != null) "(inline report)" else "(choose a report)")
             "checkbox" -> paintCheckBox(g2, item, r)
             "pageinfo" -> paintText(g2, LinkedHashMap(item).apply { put("text", pageInfoText(item)) }, r)
@@ -903,23 +950,48 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
     private fun paintTable(g2: Graphics2D, item: Map<String, Any?>, r: Rectangle) {
         val columns = item["columns"].mutableArr()?.mapNotNull { (it as? Number)?.toDouble() }?.takeIf { it.isNotEmpty() } ?: listOf(item.num("width", 60.0))
         val scale = minOf(1.0, item.num("width", 60.0) / columns.sum())
+        val rows = item["rows"].mutableArr().orEmpty().mapNotNull { it.mutableObj() }
+        val heights = rows.map { px(it.num("height", 6.0)) }
+        // Üstteki satırdan sarkan hücreler (RowSpan): sütun → kalan satır sayısı.
+        val occupied = IntArray(columns.size)
+        fun columnX(column: Int) = r.x + px(columns.take(column).sum() * scale)
         var y = r.y
-        for (row in item["rows"].mutableArr().orEmpty().mapNotNull { it.mutableObj() }) {
-            val height = px(row.num("height", 6.0))
+        for ((index, row) in rows.withIndex()) {
+            val height = heights[index]
             val header = row.flag("header")
-            color(row.text("background"))?.let { g2.color = it; g2.fillRect(r.x, y, r.width, height) }
-            if (header) { g2.color = JBColor(Color(0xEEF1F5), Color(0xEEF1F5)); g2.fillRect(r.x, y, r.width, height) }
-            var x = r.x
+            // Satırın arka planı yalnızca üstten sarkan hücrelerin olmadığı sütunlarda.
+            fun fillRow(fill: Color) {
+                g2.color = fill
+                for (c in columns.indices) if (occupied[c] == 0) g2.fillRect(columnX(c), y, columnX(c + 1) - columnX(c), height)
+            }
+            color(row.text("background"))?.let(::fillRow)
+            if (header) fillRow(JBColor(Color(0xEEF1F5), Color(0xEEF1F5)))
             var column = 0
             for (cell in row["cells"].mutableArr().orEmpty().mapNotNull { it.mutableObj() }) {
-                val span = maxOf(1, cell.num("colSpan", 1.0).toInt())
-                val w = px(columns.drop(column).take(span).sum() * scale)
+                while (column < columns.size && occupied[column] > 0) column++
+                if (column >= columns.size) break
+                val span = maxOf(1, cell.num("colSpan", 1.0).toInt()).coerceAtMost(columns.size - column)
+                val rowSpan = maxOf(1, cell.num("rowSpan", 1.0).toInt()).coerceAtMost(rows.size - index)
+                val x = columnX(column)
+                val w = columnX(column + span) - x
+                val h = heights.drop(index).take(rowSpan).sum()
+                if (rowSpan > 1) {
+                    // Kaplanan satırların arka planı hücrenin altında kalmasın.
+                    g2.color = Color.WHITE
+                    g2.fillRect(x, y, w, h)
+                    color(cell.text("background") ?: row.text("background"))?.let { g2.color = it; g2.fillRect(x, y, w, h) }
+                    for (c in column until column + span) occupied[c] = rowSpan
+                } else {
+                    color(cell.text("background"))?.let { g2.color = it; g2.fillRect(x, y, w, h) }
+                }
                 g2.color = Color(0x404040)
-                g2.drawRect(x, y, w, height)
-                drawText(g2, display(cell.text("text") ?: ""), Rectangle(x, y, w, height), item.num("fontSize", 9.0), if (header || row.flag("bold")) Font.BOLD else 0, cell.text("align") ?: "Left", Color.BLACK)
-                x += w
+                g2.drawRect(x, y, w, h)
+                val bold = cell["bold"] as? Boolean ?: (header || row.flag("bold"))
+                drawText(g2, display(cell.text("text") ?: ""), Rectangle(x, y, w, h), item.num("fontSize", 9.0), if (bold) Font.BOLD else 0,
+                    cell.text("align") ?: "Left", color(cell.text("color")) ?: Color.BLACK)
                 column += span
             }
+            for (c in occupied.indices) if (occupied[c] > 0) occupied[c]--
             if (row.flag("repeat")) {
                 g2.color = JBColor(Color(0x1F5FAF), Color(0x1F5FAF))
                 g2.font = g2.font.deriveFont(JBUI.scale(9).toFloat())
@@ -1356,7 +1428,7 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
         val band = model.band(target) ?: return
         val text = CopyPasteManager.getInstance().getContents<String>(DataFlavor.stringFlavor) ?: return
         if (!text.startsWith(CLIPBOARD_PREFIX)) return
-        val items = (ReportModel.deepCopy(runCatching { Json.parse(text.removePrefix(CLIPBOARD_PREFIX)) }.getOrNull()) as? MutableList<Any?>)
+        val items = ReportModel.deepCopy(runCatching { Json.parse(text.removePrefix(CLIPBOARD_PREFIX)) }.getOrNull()).mutableArr()
             ?.mapNotNull { it.mutableObj() }.orEmpty()
         if (items.isEmpty()) return
         val offset = if (target == copiedFrom) 2.0 else 0.0
@@ -1546,8 +1618,7 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
         // Insert Band: raporda olmayan bantlar (DevExpress'teki gibi yüzeyden)
         host.model?.let { model ->
             val insert = JMenu("Insert Band")
-            val missing = listOf("reportHeader" to "Report Header", "pageHeader" to "Page Header", "detail" to "Detail",
-                "reportFooter" to "Report Footer", "pageFooter" to "Page Footer", "noData" to "No Data").filter { model.root[it.first] == null } +
+            val missing = ReportModel.FIXED_BANDS.filter { model.band(it.first) == null } +
                 model.groups.indices.flatMap { i ->
                     val group = model.groups[i].mutableObj()
                     val name = group?.text("expression") ?: "?"
@@ -1660,7 +1731,7 @@ internal class ReportCanvas(private val host: ReportCanvasHost) : JPanel() {
             "Data Visualization" to listOf(
                 "chart" to "Chart", "sparkline" to "Sparkline", "gauge" to "Gauge", "barcode" to "Barcode", "matrix" to "Pivot Grid (Matrix)",
             ),
-            "Report Composition" to listOf("subreport" to "Sub-Report", "toc" to "Table of Contents"),
+            "Report Composition" to listOf("subreport" to "Sub-Report", "toc" to "Table of Contents", "pdf" to "PDF Content"),
         )
 
         /** Tasarımcı yuvası → çapraz bant öğesinin bant adı (`groups[0].header` → `Groups[0].Header`). */

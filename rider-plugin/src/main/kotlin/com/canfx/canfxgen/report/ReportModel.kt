@@ -40,7 +40,10 @@ internal class ReportModel(val root: MutableMap<String, Any?>) {
 
     val dataSource: String? get() = root.text("dataSource")
 
-    /** Bantlar basılış düzeninde: rapor başlığı, sayfa başlığı, grup başlıkları, detay, grup altlıkları, rapor altlığı, sayfa altlığı, veri yok. */
+    /**
+     * Bantlar basılış düzeninde: üst kenar boşluğu, rapor başlığı, sayfa başlığı, grup başlıkları, detay (ya da dikey bantlar),
+     * grup altlıkları, rapor altlığı, sayfa altlığı, alt kenar boşluğu, veri yok.
+     */
     fun bands(): List<BandRef> = buildList {
         fun band(slot: String, label: String, value: Any?, page: Boolean = false) {
             value.mutableObj()?.let { owner ->
@@ -49,10 +52,15 @@ internal class ReportModel(val root: MutableMap<String, Any?>) {
                 owner["subBands"].mutableArr()?.forEachIndexed { i, sub -> band("$slot.subBands[$i]", "$label: Sub-Band ${i + 1}", sub, page) }
             }
         }
+        band("topMargin", "Top Margin", root["topMargin"])
         band("reportHeader", "Report Header", root["reportHeader"])
         band("pageHeader", "Page Header", root["pageHeader"], page = true)
         groups.forEachIndexed { i, g -> band("groups[$i].header", "Group Header: ${g.mutableObj()?.text("expression") ?: "?"}", g.mutableObj()?.get("header")) }
         band("detail", "Detail", root["detail"])
+        // Dikey bantlar (satırlar sütun): başlık, detay, toplam sütunu.
+        root["verticalBands"].mutableObj()?.let { vertical ->
+            for ((key, label) in VERTICAL) band("verticalBands.$key", label, vertical[key])
+        }
         // Detay raporları (master-detail): ana detayın altında, kendi bantlarıyla.
         existingDetails.forEachIndexed { i, entry ->
             val detail = entry.mutableObj() ?: return@forEachIndexed
@@ -70,6 +78,7 @@ internal class ReportModel(val root: MutableMap<String, Any?>) {
         groups.indices.reversed().forEach { i -> band("groups[$i].footer", "Group Footer: ${groups[i].mutableObj()?.text("expression") ?: "?"}", groups[i].mutableObj()?.get("footer")) }
         band("reportFooter", "Report Footer", root["reportFooter"])
         band("pageFooter", "Page Footer", root["pageFooter"], page = true)
+        band("bottomMargin", "Bottom Margin", root["bottomMargin"])
         band("noData", "No Data", root["noData"])
     }
 
@@ -126,6 +135,11 @@ internal class ReportModel(val root: MutableMap<String, Any?>) {
             groups.getOrNull(match.groupValues[1].toInt()).mutableObj()?.put(match.groupValues[2], band)
             return
         }
+        Regex("""verticalBands\.(header|detail|total)""").matchEntire(slot)?.let { vertical ->
+            val owner = root["verticalBands"].mutableObj() ?: linkedMapOf<String, Any?>().also { root["verticalBands"] = it }
+            if (owner[vertical.groupValues[1]] == null) owner[vertical.groupValues[1]] = band
+            return
+        }
         if (root[slot] == null) root[slot] = band
     }
 
@@ -154,6 +168,13 @@ internal class ReportModel(val root: MutableMap<String, Any?>) {
             groups.getOrNull(match.groupValues[1].toInt()).mutableObj()?.put(match.groupValues[2], null)
             return
         }
+        Regex("""verticalBands\.(header|detail|total)""").matchEntire(slot)?.let { vertical ->
+            val owner = root["verticalBands"].mutableObj() ?: return
+            owner.remove(vertical.groupValues[1])
+            // Bantsız dikey bant ayarı kalmasın (genişlikler tek başına anlamsız).
+            if (VERTICAL.none { owner[it.first] != null }) root.remove("verticalBands")
+            return
+        }
         root[slot] = null
     }
 
@@ -171,6 +192,16 @@ internal class ReportModel(val root: MutableMap<String, Any?>) {
     }
 
     companion object {
+        /** Sabit bantlar (yuva → görünen ad): bant menüsü, Insert Band ve bantlar diyaloğu. */
+        val FIXED_BANDS = listOf(
+            "topMargin" to "Top Margin", "reportHeader" to "Report Header", "pageHeader" to "Page Header", "detail" to "Detail",
+            "verticalBands.header" to "Vertical Header", "verticalBands.detail" to "Vertical Detail", "verticalBands.total" to "Vertical Total",
+            "reportFooter" to "Report Footer", "pageFooter" to "Page Footer", "bottomMargin" to "Bottom Margin", "noData" to "No Data",
+        )
+
+        /** Dikey bantlar: anahtar → görünen ad. */
+        val VERTICAL = listOf("header" to "Vertical Header", "detail" to "Vertical Detail", "total" to "Vertical Total")
+
         fun items(band: MutableMap<String, Any?>): MutableList<Any?> =
             band["items"].mutableArr() ?: arrayListOf<Any?>().also { band["items"] = it }
 
@@ -209,6 +240,7 @@ internal class ReportModel(val root: MutableMap<String, Any?>) {
             "richtext" -> linkedMapOf("type" to "richtext", "x" to x, "y" to y, "width" to minOf(80.0, width), "height" to 12.0, "text" to "<b>Rich</b> text")
             "comb" -> linkedMapOf("type" to "comb", "x" to x, "y" to y, "width" to 50.0, "height" to 6.0, "text" to "")
             "toc" -> linkedMapOf("type" to "toc", "x" to 0.0, "y" to y, "width" to width, "height" to 30.0, "title" to "Contents")
+            "pdf" -> linkedMapOf("type" to "pdf", "x" to 0.0, "y" to y, "width" to width, "height" to 60.0, "generateOwnPages" to true)
             "subreport" -> linkedMapOf("type" to "subreport", "x" to x, "y" to y, "width" to minOf(150.0, width), "height" to 10.0, "reportName" to "", "parameters" to linkedMapOf<String, Any?>())
             else -> textItem(x, y, 40.0, 6.0, "Text")
         }

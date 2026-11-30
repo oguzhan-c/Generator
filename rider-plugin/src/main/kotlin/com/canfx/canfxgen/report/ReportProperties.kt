@@ -39,6 +39,8 @@ internal class PropertySpec(
     val formatEditor: Boolean = false,
     /** Açıklama (Property Grid'in altındaki kutu); boşsa JSON anahtarı gösterilir. */
     val description: String? = null,
+    /** Yazı tipi ailesi: "…" düğmesi Google Fonts seçicisini açar. */
+    val fontEditor: Boolean = false,
 ) {
     /** Değer varsayılandan farklı mı (Property Grid'de kalın gösterilir). */
     val changed: Boolean
@@ -52,6 +54,8 @@ internal class PropertySpec(
 internal class PropertyTable(
     private val onChange: (String) -> Unit,
     private val openExpression: (PropertySpec, String) -> String?,
+    /** Yazı tipi seçici (Google Fonts); yoksa aile adı elle yazılır. */
+    private val pickFont: ((String) -> String?)? = null,
 ) : JBTable() {
     /** Satır: kategori başlığı (String) ya da özellik. */
     private var rows: List<Any> = emptyList()
@@ -155,6 +159,7 @@ internal class PropertyTable(
         val spec = rows.getOrNull(row) as? PropertySpec ?: return super.getCellEditor(row, column)
         if (spec.expression != ExpressionMode.None) return ExpressionCellEditor(spec)
         if (spec.formatEditor) return FormatCellEditor()
+        if (spec.fontEditor && pickFont != null) return FontCellEditor(pickFont)
         if (spec.kind in setOf(PropertyKind.Text, PropertyKind.OptionalText) && spec.read == null && ReportPropertySpecs.isColor(spec.key)) return ColorCellEditor(spec)
         return when (spec.kind) {
             PropertyKind.Bool -> DefaultCellEditor(JBCheckBox())
@@ -259,8 +264,33 @@ internal class PropertyTable(
         }
     }
 
+    /** Yazı tipi alanı: metin kutusu + "…" düğmesi (Google Fonts seçicisi). */
+    private inner class FontCellEditor(private val pick: (String) -> String?) : javax.swing.AbstractCellEditor(), TableCellEditor {
+        private val field = JBTextField()
+        private val panel = javax.swing.JPanel(java.awt.BorderLayout()).apply {
+            add(field, java.awt.BorderLayout.CENTER)
+            add(javax.swing.JButton("…").apply {
+                margin = com.intellij.util.ui.JBUI.insets(0, 4)
+                toolTipText = "Choose a font (Google Fonts)"
+                addActionListener {
+                    pick(field.text.trim())?.let {
+                        field.text = it
+                        stopCellEditing()
+                    }
+                }
+            }, java.awt.BorderLayout.EAST)
+        }
+
+        override fun getCellEditorValue(): Any = field.text
+
+        override fun getTableCellEditorComponent(table: JTable, value: Any?, isSelected: Boolean, row: Int, column: Int): Component {
+            field.text = value?.toString() ?: ""
+            return panel
+        }
+    }
+
     private companion object {
-        val CATEGORIES = listOf("Data", "Values", "Values from data source", "Appearance", "Axes", "Layout", "Behavior", "Navigation", "Expressions", "Page", "Watermark", "Export", "Detail Report", "Group", "Columns", "Misc")
+        val CATEGORIES = listOf("Data", "Values", "Values from data source", "Appearance", "Axes", "Layout", "Behavior", "Editing", "Navigation", "Expressions", "Page", "Watermark", "Export", "Detail Report", "Group", "Columns", "Misc")
     }
 }
 
@@ -404,17 +434,91 @@ internal object ReportPropertySpecs {
     private fun spec(
         category: String, label: String, target: MutableMap<String, Any?>, key: String, kind: PropertyKind, default: Any? = null,
         options: List<String> = emptyList(), expression: ExpressionMode = ExpressionMode.None, format: Boolean = false,
-    ) = PropertySpec(label, target, key, kind, default, options, category = category, expression = expression, formatEditor = format)
+    ) = PropertySpec(label, target, key, kind, default, options, category = category, expression = expression, formatEditor = format, fontEditor = isFont(key))
+
+    /** Yazı tipi ailesi özelliği mi (Google Fonts seçicisi gösterilir). */
+    private fun isFont(key: String): Boolean = key == "font" || key == "fontFamily"
+
+    /** Düzenlenebilir alan (EditOptions): önizlemede girdi, PDF'te form alanı. Kapatılınca nesne silinir. */
+    private fun editOptions(item: MutableMap<String, Any?>, checkBox: Boolean): List<PropertySpec> {
+        fun options(): MutableMap<String, Any?>? = item["editOptions"].mutableObj()
+
+        // Alt ayar: değer yazılınca nesne (dolayısıyla düzenleme) açılır; boşaltınca yalnızca o anahtar silinir.
+        fun field(label: String, key: String, kind: PropertyKind) = PropertySpec(label, item, "editOptions", kind, category = "Editing",
+            description = "editOptions.$key",
+            read = { options()?.get(key)?.toString() ?: if (kind == PropertyKind.Bool) "false" else "" },
+            write = write@{ text ->
+                val value: Any? = if (kind == PropertyKind.Bool) text.toBoolean().takeIf { it } else text.ifEmpty { null }
+                val target = options() ?: (if (value == null) return@write else linkedMapOf<String, Any?>().also { item["editOptions"] = it })
+                if (value == null) target.remove(key) else target[key] = value
+            })
+
+        return buildList {
+            add(PropertySpec("Editable in preview", item, "editOptions", PropertyKind.Bool, category = "Editing", description = "editOptions.enabled",
+                read = { (options()?.let { it["enabled"] as? Boolean ?: true } ?: false).toString() },
+                write = { text ->
+                    if (text.toBoolean()) (options() ?: linkedMapOf<String, Any?>().also { item["editOptions"] = it }).remove("enabled")
+                    else item.remove("editOptions")
+                }))
+            add(field("Field id (empty: item name)", "id", PropertyKind.OptionalText))
+            if (checkBox) add(field("Group id (radio buttons)", "groupId", PropertyKind.OptionalText))
+            add(field("Read only", "readOnly", PropertyKind.Bool))
+        }
+    }
+
+    private val operators = listOf(
+        "Equal", "NotEqual", "LessThan", "LessThanOrEqual", "GreaterThan", "GreaterThanOrEqual", "Between", "In", "NotIn",
+        "Contains", "StartsWith", "IsNull", "IsNotNull",
+    )
+
+    /**
+     * Yapılandırılmış filtreler (ReportFilter): `alan İşleç değer, değer` ya da parametreye bağlı `alan İşleç ?parametre`,
+     * noktalı virgülle ayrılır: `status In Paid, Shipped; amount Between 10, 100; region Equal ?bolge; note IsNull`.
+     * Sayı ve true / false değerler türüyle yazılır; tanınmayan işleç satırı atılır.
+     */
+    private fun filters(root: MutableMap<String, Any?>) = PropertySpec(
+        "Filters (field Operator value, …; field Operator ?param)", root, "filters", PropertyKind.OptionalText, category = "Data",
+        description = "filters: ${operators.joinToString(", ")}",
+        read = {
+            root["filters"].mutableArr().orEmpty().mapNotNull { it.mutableObj() }.joinToString("; ") { filter ->
+                val values = filter.text("parameter")?.let { "?$it" }
+                    ?: filter["values"].mutableArr().orEmpty().joinToString(", ") { v -> if (v is Number) ReportJson.number(v.toDouble()) else v.toString() }
+                listOf(filter.text("field") ?: "", filter.text("operator") ?: "Equal", values).filter { it.isNotEmpty() }.joinToString(" ")
+            }
+        },
+        write = { text ->
+            val parsed = text.split(';').map { it.trim() }.filter { it.isNotEmpty() }.mapNotNull { part ->
+                val words = part.split(Regex("""\s+"""), limit = 3)
+                val operator = operators.firstOrNull { it.equals(words.getOrNull(1), ignoreCase = true) } ?: return@mapNotNull null
+                val rest = words.getOrNull(2)?.trim().orEmpty()
+                linkedMapOf<String, Any?>("field" to words[0], "operator" to operator).apply {
+                    if (rest.startsWith("?")) {
+                        put("values", arrayListOf<Any?>())
+                        put("parameter", rest.removePrefix("?").trim())
+                    } else {
+                        put("values", ArrayList<Any?>(rest.split(',').map { it.trim() }.filter { it.isNotEmpty() }.map { value ->
+                            value.toBooleanStrictOrNull() ?: value.toDoubleOrNull() ?: value.removeSurrounding("'")
+                        }))
+                    }
+                }
+            }
+            if (parsed.isEmpty()) root.remove("filters") else root["filters"] = ArrayList<Any?>(parsed)
+        },
+    )
 
     /** Raporun kendisi (seçim yok): ad, başlık, kaynak, kültür, sayfa. */
-    fun report(model: ReportModel, sources: List<String>): List<PropertySpec> {
+    fun report(model: ReportModel, sources: List<String>, reports: List<String> = emptyList()): List<PropertySpec> {
         val root = model.root
         val page = model.page
         return listOf(
             spec("Data", "Data source", root, "dataSource", PropertyKind.OptionalChoice, options = sources),
             spec("Data", "Filter (expression)", root, "filterExpression", PropertyKind.OptionalText, expression = ExpressionMode.Expression),
+            filters(root),
             spec("Misc", "Name", root, "name", PropertyKind.OptionalText),
+            PropertySpec("Base report (inherit from)", root, "baseReport", PropertyKind.OptionalChoice, options = reports, category = "Misc",
+                description = "baseReport: this report is a copy of the base report; only what is changed here is written over it"),
             spec("Misc", "Title", root, "title", PropertyKind.OptionalText),
+            spec("Misc", "Measure unit (rulers)", root, "unit", PropertyKind.Choice, "Millimeter", listOf("Millimeter", "Centimeter", "Inch", "HundredthsOfAnInch", "TenthsOfAMillimeter", "Pixel")),
             spec("Misc", "Culture", root, "culture", PropertyKind.OptionalText),
             spec("Misc", "Right to left (empty: from culture)", root, "rightToLeft", PropertyKind.OptionalChoice, options = listOf("true", "false")),
             nested("Appearance", "Report font size (inherited)", root, listOf("defaultStyle"), "fontSize", PropertyKind.OptionalNumber),
@@ -432,6 +536,8 @@ internal object ReportPropertySpecs {
             spec("Page", "Margin right", page, "marginRight", PropertyKind.Number, 15.0),
             spec("Page", "Margin bottom", page, "marginBottom", PropertyKind.Number, 15.0),
             spec("Page", "Page color", page, "color", PropertyKind.OptionalText),
+            spec("Page", "Roll paper (page grows with content)", page, "rollPaper", PropertyKind.Bool, false),
+            spec("Page", "Roll paper max length (mm)", page, "rollPaperMaxLength", PropertyKind.Number, 5000.0),
             spec("Appearance", "Style sheet", root, "styleSheet", PropertyKind.OptionalText),
         ) + watermark(root) + exportOptions(root)
     }
@@ -500,6 +606,13 @@ internal object ReportPropertySpecs {
             nested("Export", "PDF allow copy", root, pdf, "allowCopy", PropertyKind.OptionalChoice, options = listOf("true", "false")),
             nested("Export", "PDF allow modify", root, pdf, "allowModify", PropertyKind.OptionalChoice, options = listOf("true", "false")),
             nested("Export", "PDF show document map", root, pdf, "showDocumentMap", PropertyKind.OptionalChoice, options = listOf("true", "false")),
+            nested("Export", "PDF allow annotations / forms", root, pdf, "allowAnnotations", PropertyKind.OptionalChoice, options = listOf("true", "false")),
+            nested("Export", "HTML embed fonts", root, listOf("exportOptions", "html"), "embedFonts", PropertyKind.OptionalChoice, options = listOf("true", "false")),
+            nested("Export", "CSV with BOM (Excel)", root, listOf("exportOptions", "csv"), "includeBom", PropertyKind.OptionalChoice, options = listOf("true", "false")),
+            nested("Export", "Image resolution (dpi)", root, listOf("exportOptions", "image"), "resolution", PropertyKind.OptionalNumber),
+            nested("Export", "Image JPEG quality (1-100)", root, listOf("exportOptions", "image"), "quality", PropertyKind.OptionalNumber),
+            nested("Export", "Image single file", root, listOf("exportOptions", "image"), "singleFile", PropertyKind.OptionalChoice, options = listOf("true", "false")),
+            nested("Export", "Image transparent (PNG)", root, listOf("exportOptions", "image"), "transparent", PropertyKind.OptionalChoice, options = listOf("true", "false")),
             nested("Export", "PDF/A-2b (archive; fonts must be embedded)", root, pdf, "pdfA", PropertyKind.OptionalChoice, options = listOf("true", "false")),
             nested("Export", "Tagged PDF / PDF/UA (accessible; fonts must be embedded)", root, pdf, "tagged", PropertyKind.OptionalChoice, options = listOf("true", "false")),
             nested("Export", "CSV separator (\\t: tab)", root, listOf("exportOptions", "csv"), "separator", PropertyKind.OptionalText),
@@ -518,6 +631,12 @@ internal object ReportPropertySpecs {
         val owner = detail?.second?.get("report").mutableObj()?.let { ReportModel(it) } ?: model
         val slot = detail?.third ?: ref.slot
         add(spec("Layout", "Height (mm)", band, "height", PropertyKind.Number, 10.0))
+        Regex("""verticalBands\.(header|detail|total)""").matchEntire(slot)?.let { vertical ->
+            model.root["verticalBands"].mutableObj()?.let { owner ->
+                val key = vertical.groupValues[1]
+                add(spec("Layout", "Column width (mm)", owner, "${key}Width", PropertyKind.Number, if (key == "header") 40.0 else 30.0))
+            }
+        }
         add(spec("Behavior", "Can grow", band, "canGrow", PropertyKind.Bool, true))
         add(spec("Behavior", "Can shrink", band, "canShrink", PropertyKind.Bool, false))
         add(spec("Behavior", "Keep together", band, "keepTogether", PropertyKind.Bool, true))
@@ -706,6 +825,8 @@ internal object ReportPropertySpecs {
                 add(spec("Layout", "Row header width", item, "rowHeaderWidth", PropertyKind.Number, 35.0))
                 add(spec("Layout", "Column width", item, "columnWidth", PropertyKind.Number, 22.0))
                 add(spec("Appearance", "Font size", item, "fontSize", PropertyKind.Number, 8.0))
+                add(spec("Appearance", "Header background", item, "headerBackground", PropertyKind.OptionalText, "#F2F2F2"))
+                add(spec("Appearance", "Grand total background", item, "totalBackground", PropertyKind.OptionalText, "#E7E6E6"))
             }
             "chart" -> {
                 add(spec("Data", "Kind", item, "kind", PropertyKind.Choice, "Column", listOf(
@@ -726,6 +847,23 @@ internal object ReportPropertySpecs {
                 add(spec("Axes", "Date axis grouping", item, "categoryDateGroup", PropertyKind.Choice, "None", listOf("None", "Day", "Week", "Month", "Quarter", "Year")))
                 add(spec("Appearance", "Pie rotation (degrees)", item, "pieRotation", PropertyKind.Number, 0.0))
                 add(spec("Appearance", "Pie clockwise", item, "pieClockwise", PropertyKind.Bool, true))
+                add(spec("Layout", "Pane distance (pt)", item, "paneDistance", PropertyKind.Number, 6.0))
+                add(spec("Axes", "Automatic scale break", item, "autoScaleBreaks", PropertyKind.Bool, false))
+                add(PropertySpec("Scale breaks (from-to; …)", item, "scaleBreaks", PropertyKind.OptionalText, category = "Axes",
+                    read = {
+                        item["scaleBreaks"].mutableArr().orEmpty().mapNotNull { it.mutableObj() }
+                            .joinToString("; ") { "${ReportJson.number(it.num("from"))}-${ReportJson.number(it.num("to"))}" }
+                    },
+                    write = { text ->
+                        // "50-900; 1200-5000" (eksi değer: "-100--50")
+                        val breaks = text.split(';').map { it.trim() }.filter { it.isNotEmpty() }.mapNotNull { part ->
+                            val match = Regex("""(-?[\d.,]+)\s*-\s*(-?[\d.,]+)""").matchEntire(part) ?: return@mapNotNull null
+                            val from = match.groupValues[1].replace(',', '.').toDoubleOrNull()
+                            val to = match.groupValues[2].replace(',', '.').toDoubleOrNull()
+                            if (from == null || to == null || to <= from) null else linkedMapOf<String, Any?>("from" to from, "to" to to)
+                        }
+                        if (breaks.isEmpty()) item.remove("scaleBreaks") else item["scaleBreaks"] = ArrayList<Any?>(breaks)
+                    }))
                 add(PropertySpec("Annotations (category | series: text; …)", item, "annotations", PropertyKind.OptionalText, category = "Appearance",
                     read = {
                         item["annotations"].mutableArr().orEmpty().mapNotNull { it.mutableObj() }.joinToString("; ") { a ->
@@ -794,6 +932,7 @@ internal object ReportPropertySpecs {
                 add(spec("Appearance", "Font size", item, "fontSize", PropertyKind.OptionalNumber))
                 add(spec("Appearance", "Color", item, "color", PropertyKind.OptionalText))
                 add(spec("Appearance", "Style", item, "style", PropertyKind.OptionalChoice, options = styles))
+                addAll(editOptions(item, checkBox = true))
             }
             "pageinfo" -> {
                 add(spec("Data", "Kind", item, "kind", PropertyKind.Choice, "NumberOfTotal", listOf("PageNumber", "NumberOfTotal", "TotalPages", "DateTime", "RowNumber")))
@@ -868,6 +1007,12 @@ internal object ReportPropertySpecs {
                 add(spec("Appearance", "Value format", item, "format", PropertyKind.OptionalText, format = true))
                 add(spec("Appearance", "Font size", item, "fontSize", PropertyKind.OptionalNumber))
             }
+            "pdf" -> {
+                add(spec("Data", "Source (expression: byte[] field)", item, "source", PropertyKind.OptionalText, expression = ExpressionMode.Expression))
+                add(spec("Data", "PDF (base64 / report image name)", item, "data", PropertyKind.OptionalText))
+                add(spec("Data", "Pages (1,3-5; empty: all)", item, "pageRange", PropertyKind.OptionalText))
+                add(spec("Behavior", "Each page on its own report page", item, "generateOwnPages", PropertyKind.Bool, true))
+            }
             "subreport" -> {
                 add(spec("Data", "Report name", item, "reportName", PropertyKind.OptionalText))
                 add(PropertySpec("Parameters", item, "parameters", PropertyKind.Text, category = "Data",
@@ -908,6 +1053,7 @@ internal object ReportPropertySpecs {
                 add(spec("Behavior", "Text trimming", item, "trimming", PropertyKind.Choice, "None", listOf("None", "Ellipsis")))
                 add(spec("Behavior", "Process duplicates", item, "processDuplicates", PropertyKind.Choice, "Leave", listOf("Leave", "Merge", "Suppress", "SuppressAndShrink")))
                 for (key in listOf("Color", "Background", "Bold", "Italic", "FontSize", "Align", "BorderColor", "Style")) add(binding(item, key))
+                if (item.text("type").let { it == null || it == "text" }) addAll(editOptions(item, checkBox = false))
             }
         }
     }

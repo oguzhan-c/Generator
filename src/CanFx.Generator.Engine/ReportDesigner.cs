@@ -360,10 +360,21 @@ public static class ReportDesigner
             return [exception.Message];
         }
 
+        // Temel rapor (BaseReport): çalışma zamanındaki gibi birleşmiş rapor denetlenir.
+        Func<string, ReportDocument?> reports = Resolver(root);
+        try
+        {
+            document = ReportDocumentInheritance.Resolve(document, reports);
+        }
+        catch (ReportDefinitionException exception)
+        {
+            return [exception.Message];
+        }
+
         IReadOnlyList<ReportSourceModel> sources = ReadSources(root);
         if (Source(sources, document.DataSource) is not { } source)
             return [MissingSource(document.DataSource, sources)];
-        return ReportDocumentJson.Validate(document, ToFields(source), sourceFields: SourceFields(sources), reports: Resolver(root));
+        return ReportDocumentJson.Validate(document, ToFields(source), sourceFields: SourceFields(sources), reports: reports);
     }
 
     /// <summary>
@@ -373,10 +384,19 @@ public static class ReportDesigner
     public static ReportPreview Preview(string root, string file, ReportPreviewOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        ReportDocument document = ReportDocumentJson.Deserialize(File.ReadAllText(file));
+        Func<string, ReportDocument?> reports = Resolver(root);
+        ReportDocument document;
+        try
+        {
+            document = ReportDocumentInheritance.Resolve(ReportDocumentJson.Deserialize(File.ReadAllText(file)), reports);
+        }
+        catch (ReportDefinitionException exception)
+        {
+            throw new GeneratorException(exception.Message);
+        }
+
         IReadOnlyList<ReportSourceModel> sources = ReadSources(root);
         ReportSourceModel source = Source(sources, document.DataSource) ?? throw new GeneratorException(MissingSource(document.DataSource, sources));
-        Func<string, ReportDocument?> reports = Resolver(root);
 
         var data = new ReportDocumentSources { Reports = reports };
         foreach (ReportSourceModel other in sources)
@@ -388,8 +408,10 @@ public static class ReportDesigner
         ReportFontCollection fonts = new();
         if ((options.Fonts ?? FontsDirectory(root, file)) is { } fontsDirectory && Directory.Exists(fontsDirectory))
             fonts.AddDirectory(fontsDirectory);
+        if (options.DownloadFonts)
+            DownloadFonts(document, fonts, options.FontCache, warnings);
         if (!string.IsNullOrWhiteSpace(document.Font) && !fonts.Contains(document.Font))
-            warnings.Add($"'{document.Font}' yazı tipi bulunamadı (Fonts klasörü): önizleme Helvetica ile.");
+            warnings.Add($"'{document.Font}' yazı tipi bulunamadı (Fonts klasörü{(options.DownloadFonts ? ", Google Fonts" : string.Empty)}): önizleme Helvetica ile.");
 
         var engine = new ReportDocumentEngine(new ReportEngineOptions { Culture = culture }, fonts);
         PrintedDocument printed = engine.Render(document, data.Data[source.Name], parameters, options.Culture is null ? null : culture, data);
@@ -401,12 +423,72 @@ public static class ReportDesigner
             "csv" => ReportDocumentFormat.Csv,
             "html" => ReportDocumentFormat.Html,
             "docx" => ReportDocumentFormat.Docx,
-            string other => throw new GeneratorException($"--format html, pdf, xlsx, csv ya da docx olmalı: {other}"),
+            "xls" => ReportDocumentFormat.Xls,
+            "rtf" => ReportDocumentFormat.Rtf,
+            "mht" => ReportDocumentFormat.Mht,
+            "txt" or "text" => ReportDocumentFormat.Text,
+            string other => throw new GeneratorException($"--format html, pdf, xlsx, xls, csv, docx, rtf, mht ya da txt olmalı: {other}"),
         };
         string output = options.Output ?? Path.Combine(Path.GetTempPath(), "canfxgen-preview", Path.GetFileNameWithoutExtension(file) + ReportDocumentExporter.FileExtension(format));
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!);
         File.WriteAllBytes(output, ReportDocumentExporter.Export(printed, format, fonts));
         return new ReportPreview(Path.GetFullPath(output), printed.Pages.Count, printed.RowCount, warnings);
+    }
+
+    /// <summary>Raporun kullandığı, yerelde olmayan aileler Google Fonts'tan (önbellek klasörüne) iner; ağ yoksa uyarı.</summary>
+    private static void DownloadFonts(ReportDocument document, ReportFontCollection fonts, string? cache, List<string> warnings)
+    {
+        var settings = new GoogleFontsOptions { RenderTimeout = TimeSpan.FromSeconds(60) };
+        if (!string.IsNullOrWhiteSpace(cache))
+            settings.CacheDirectory = cache;
+        try
+        {
+            using var library = new GoogleFontLibrary(fonts, settings);
+            library.EnsureAsync([document]).GetAwaiter().GetResult();
+        }
+        catch (Exception exception) when (exception is HttpRequestException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            warnings.Add($"Google Fonts'a ulaşılamadı: {exception.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Google Fonts kataloğu (tasarımcının yazı tipi seçicisi): <paramref name="search"/> adında geçenler, popülerlik sırasıyla;
+    /// indirilmiş olanlar işaretli.
+    /// </summary>
+    public static IReadOnlyList<ReportFontFamilyInfo> GoogleFonts(string? search, string? cache)
+    {
+        var settings = new GoogleFontsOptions();
+        if (!string.IsNullOrWhiteSpace(cache))
+            settings.CacheDirectory = cache;
+        using var library = new GoogleFontLibrary(new ReportFontCollection(), settings);
+        try
+        {
+            return [.. library.CatalogAsync().GetAwaiter().GetResult()
+                .Where(f => string.IsNullOrWhiteSpace(search) || f.Family.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase))
+                .OrderBy(f => f.Popularity == 0 ? int.MaxValue : f.Popularity).ThenBy(f => f.Family, StringComparer.OrdinalIgnoreCase)];
+        }
+        catch (Exception exception) when (exception is HttpRequestException or IOException or InvalidOperationException)
+        {
+            throw new GeneratorException($"Google Fonts kataloğu alınamadı: {exception.Message}");
+        }
+    }
+
+    /// <summary>Aileyi Google Fonts'tan önbellek klasörüne indirir (önizleme ve uygulama aynı klasörü kullanabilir).</summary>
+    public static bool InstallGoogleFont(string family, string? cache)
+    {
+        var settings = new GoogleFontsOptions();
+        if (!string.IsNullOrWhiteSpace(cache))
+            settings.CacheDirectory = cache;
+        using var library = new GoogleFontLibrary(new ReportFontCollection(), settings);
+        try
+        {
+            return library.InstallAsync(family).GetAwaiter().GetResult();
+        }
+        catch (Exception exception) when (exception is HttpRequestException or IOException or UnauthorizedAccessException)
+        {
+            throw new GeneratorException($"'{family}' indirilemedi: {exception.Message}");
+        }
     }
 
     /// <summary>Rapor dosyasının klasöründen kök klasöre kadar ilk <c>Fonts</c> klasörü.</summary>
@@ -551,7 +633,7 @@ public sealed record ReportPreviewOptions
     /// <summary>PDF (yoksa <see cref="Format"/>).</summary>
     public bool Pdf { get; init; }
 
-    /// <summary>Çıktı biçimi: <c>html</c>, <c>pdf</c>, <c>xlsx</c>, <c>csv</c>.</summary>
+    /// <summary>Çıktı biçimi: <c>html</c>, <c>pdf</c>, <c>xlsx</c>, <c>xls</c>, <c>csv</c>, <c>docx</c>, <c>rtf</c>, <c>mht</c>, <c>txt</c>.</summary>
     public string Format { get; init; } = "html";
 
     /// <summary>
@@ -559,6 +641,12 @@ public sealed record ReportPreviewOptions
     /// (uygulamada <c>AddFonts</c> ile verilenlerle aynı dosyalar).
     /// </summary>
     public string? Fonts { get; init; }
+
+    /// <summary>Raporun kullandığı, yerelde olmayan yazı tiplerini Google Fonts'tan indir (ağ gerekir).</summary>
+    public bool DownloadFonts { get; init; }
+
+    /// <summary>Google Fonts önbellek klasörü; boşsa kullanıcının yerel uygulama verisi altında <c>CanFx/google-fonts</c>.</summary>
+    public string? FontCache { get; init; }
 
     /// <summary>Basılacak kültür (<c>en-US</c>); boşsa raporun kültürü ya da makinenin.</summary>
     public string? Culture { get; init; }

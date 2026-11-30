@@ -86,20 +86,30 @@ internal class ChartSeriesDialog(project: Project, series: List<Any?>, private v
     private val keys = listOf(
         "value" to "Value (Sum([amount]), Count() …)", "caption" to "Caption", "color" to "Color (#RRGGBB)", "weight" to "Bubble size (aggregate)",
         "filter" to "Filter (row expression)", "secondaryAxis" to "Secondary axis (true / false)",
+        "pane" to "Pane (0 main, 1, 2 …)", "marker" to "Marker (Default, None, Circle, Square, Diamond, Triangle)", "markerSize" to "Marker size (pt)",
+        "lineStyle" to "Line style (Solid, Dash, Dot, DashDot)", "lineWidth" to "Line width (pt)",
     )
+
+    /** Sayı olarak yazılan sütunlar (panel tam sayı). */
+    private val numbers = setOf("pane", "markerSize", "lineWidth")
 
     private val tableModel = object : AbstractTableModel() {
         override fun getRowCount() = rows.size
         override fun getColumnCount() = keys.size
         override fun getColumnName(column: Int) = keys[column].second
         override fun isCellEditable(row: Int, column: Int) = true
-        override fun getValueAt(row: Int, column: Int): Any = rows[row][keys[column].first]?.toString() ?: ""
+        override fun getValueAt(row: Int, column: Int): Any = rows[row][keys[column].first]?.let { if (it is Number) ReportJson.number(it.toDouble()) else it.toString() } ?: ""
         override fun setValueAt(value: Any?, row: Int, column: Int) {
             val text = value?.toString()?.trim().orEmpty()
             val key = keys[column].first
             when {
                 text.isEmpty() || (key == "secondaryAxis" && !text.toBoolean()) -> rows[row].remove(key)
                 key == "secondaryAxis" -> rows[row][key] = true
+                key == "pane" -> {
+                    val pane = text.toIntOrNull()
+                    if (pane == 0) rows[row].remove(key) else if (pane != null) rows[row][key] = pane
+                }
+                key in numbers -> text.replace(',', '.').toDoubleOrNull()?.let { rows[row][key] = it }
                 else -> rows[row][key] = text
             }
             fireTableRowsUpdated(row, row)
@@ -125,7 +135,7 @@ internal class ChartSeriesDialog(project: Project, series: List<Any?>, private v
 
     override fun createCenterPanel(): JComponent = JPanel(BorderLayout()).apply {
         add(JBLabel("One row per series; the value is an aggregate over the rows of each category.").apply { border = JBUI.Borders.emptyBottom(6) }, BorderLayout.NORTH)
-        add(JBScrollPane(table).apply { preferredSize = Dimension(JBUI.scale(640), JBUI.scale(200)) }, BorderLayout.CENTER)
+        add(JBScrollPane(table).apply { preferredSize = Dimension(JBUI.scale(900), JBUI.scale(200)) }, BorderLayout.CENTER)
         add(JPanel(FlowLayout(FlowLayout.LEFT)).apply {
             add(JButton("Add").apply {
                 addActionListener {

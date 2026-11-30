@@ -85,6 +85,7 @@ internal class ToolIcon(private val kind: String) : Icon {
             "shape" -> { g2.color = ink; g2.drawOval(2, 3, 12, 10) }
             "richtext" -> { g2.color = ink; g2.font = Font(Font.SERIF, Font.BOLD, 11); g2.drawString("R", 2, 12); g2.color = accent; g2.font = Font(Font.SERIF, Font.ITALIC, 9); g2.drawString("t", 10, 13) }
             "comb" -> { g2.color = ink; g2.drawRect(1, 5, 14, 6); g2.drawLine(5, 5, 5, 11); g2.drawLine(8, 5, 8, 11); g2.drawLine(11, 5, 11, 11) }
+            "pdf" -> { g2.color = ink; g2.drawRect(3, 1, 10, 14); g2.color = JBColor(Color(0xD14343), Color(0xE06C6C)); g2.font = Font(Font.SANS_SERIF, Font.BOLD, 6); g2.drawString("PDF", 3, 11) }
             "toc" -> { g2.color = ink; g2.drawLine(2, 4, 14, 4); g2.drawLine(4, 8, 14, 8); g2.drawLine(4, 12, 14, 12); g2.color = accent; g2.fillRect(2, 7, 1, 2); g2.fillRect(2, 11, 1, 2) }
             "crossband" -> { g2.color = accent; g2.drawLine(4, 1, 4, 15); g2.drawLine(12, 1, 12, 15); g2.color = ink; g2.drawLine(1, 5, 15, 5); g2.drawLine(1, 11, 15, 11) }
             else -> { g2.color = ink; g2.drawRect(3, 3, 10, 10) }

@@ -53,15 +53,15 @@ internal object ReportGallery {
 /** Galeriden seçim: türe göre süzülmüş liste; silme ve yeniden adlandırma. */
 internal class ReportGalleryDialog(private val project: Project, private val kinds: Set<String>, title: String) : DialogWrapper(project) {
     private val entries = ReportGallery.load()
-    private val model = DefaultListModel<GalleryEntry>().apply { entries.filter { it.kind in kinds }.forEach(::addElement) }
-    private val list = JBList(model).apply { selectionMode = ListSelectionModel.SINGLE_SELECTION }
+    private val entryModel = DefaultListModel<GalleryEntry>().apply { entries.filter { it.kind in kinds }.forEach(::addElement) }
+    private val list = JBList(entryModel).apply { selectionMode = ListSelectionModel.SINGLE_SELECTION }
 
     val selected: GalleryEntry? get() = list.selectedValue
 
     init {
         this.title = title
         init()
-        if (!model.isEmpty) list.selectedIndex = 0
+        if (!entryModel.isEmpty) list.selectedIndex = 0
     }
 
     override fun createCenterPanel(): JComponent = JPanel(BorderLayout(JBUI.scale(6), 0)).apply {
@@ -73,7 +73,7 @@ internal class ReportGalleryDialog(private val project: Project, private val kin
                     val name = Messages.showInputDialog(project, "Name:", "Rename", null, entry.name, null)?.trim()?.takeIf { it.isNotEmpty() } ?: return@addActionListener
                     val renamed = entry.copy(name = name)
                     entries[entries.indexOf(entry)] = renamed
-                    model.set(list.selectedIndex, renamed)
+                    entryModel.set(list.selectedIndex, renamed)
                     ReportGallery.save(entries)
                 }
             })
@@ -81,7 +81,7 @@ internal class ReportGalleryDialog(private val project: Project, private val kin
                 addActionListener {
                     val entry = list.selectedValue ?: return@addActionListener
                     entries.remove(entry)
-                    model.removeElement(entry)
+                    entryModel.removeElement(entry)
                     ReportGallery.save(entries)
                 }
             })

@@ -23,11 +23,7 @@ import javax.swing.ListSelectionModel
  * silinir. Değişiklikler kopyada yapılır; OK ile [apply] rapora yazar (grup sırası basılış düzenini değiştirir).
  */
 internal class ReportBandsDialog(project: Project, private val model: ReportModel) : DialogWrapper(project) {
-    private val fixed = listOf(
-        "reportHeader" to "Report Header", "pageHeader" to "Page Header", "detail" to "Detail",
-        "reportFooter" to "Report Footer", "pageFooter" to "Page Footer", "noData" to "No Data",
-    )
-    private val checks = fixed.map { (slot, label) -> slot to JBCheckBox(label, model.root[slot] != null) }
+    private val checks = ReportModel.FIXED_BANDS.map { (slot, label) -> slot to JBCheckBox(label, model.band(slot) != null) }
 
     private data class Entry(val label: String, val value: Any?) {
         override fun toString() = label
@@ -80,8 +76,9 @@ internal class ReportBandsDialog(project: Project, private val model: ReportMode
     /** Seçimleri rapora yazar: bant aç / kapat, grup ve detay raporu sırası (silinenler çıkar). */
     fun apply() {
         checks.forEach { (slot, box) ->
-            if (box.isSelected && model.root[slot] == null) model.addBand(slot)
-            if (!box.isSelected && model.root[slot] != null) model.removeBand(slot)
+            val exists = model.band(slot) != null
+            if (box.isSelected && !exists) model.addBand(slot)
+            if (!box.isSelected && exists) model.removeBand(slot)
         }
         val groupList = model.groups
         val newGroups = (0 until groups.size()).map { groups[it].value }
