@@ -66,6 +66,9 @@ templates/verify-templates.sh          # tam doğrulama → templates.log ("HEPS
   çıkınca bu değer güncellenir ve şablon yeniden yayınlanır.
 - Yayınlanmamış Core paketleriyle denemek: Core'da `build/pack-local.sh`, sonra burada
   `CANFX_VERSION=$(cat ../Core/artifacts/local-version.txt) CANFX_FEED=$PWD/../Core/artifacts/packages templates/verify-templates.sh`.
+- Raporlama paketleri ayrı repodadır ([CanFx Reporting](https://github.com/oguzhan-c/Reporting)), sürümü
+  `CanFxReportingVersion`. Yayınlanmamış raporlama paketleriyle denemek: Reporting'de `build/pack-local.sh`, sonra
+  `CANFX_REPORTING_VERSION=$(cat ../Reporting/artifacts/local-version.txt) CANFX_REPORTING_FEED=$PWD/../Reporting/artifacts/packages templates/verify-templates.sh`.
 - Yayın: `CHANGELOG.md`'de `## [x.y.z] - YYYY-AA-GG` bölümü, sonra `vx.y.z` etiketi. CI (GitHub Actions) derler, test
   eder, şablonu doğrular ve nuget.org'a gönderir (Trusted Publishing).
 

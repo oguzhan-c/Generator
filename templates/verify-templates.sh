@@ -5,6 +5,8 @@
 # CanFx paketleri nuget.org'dan gelir (Directory.Build.props → CanFxVersion). Yayınlanmamış Core paketleriyle denemek
 # için: Core'da build/pack-local.sh, sonra
 #   CANFX_VERSION=$(cat ../Core/artifacts/local-version.txt) CANFX_FEED=$PWD/../Core/artifacts/packages templates/verify-templates.sh
+# Yayınlanmamış raporlama paketleri (Reporting reposu, build/pack-local.sh):
+#   CANFX_REPORTING_VERSION=$(cat ../Reporting/artifacts/local-version.txt) CANFX_REPORTING_FEED=$PWD/../Reporting/artifacts/packages templates/verify-templates.sh
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -26,6 +28,11 @@ if [[ -n "${CANFX_FEED:-}" ]]; then
 else
   step "CanFx: $(sed -n 's:.*<CanFxVersion>\(.*\)</CanFxVersion>.*:\1:p' "$ROOT/Directory.Build.props" | head -n 1) (nuget.org)"
 fi
+if [[ -n "${CANFX_REPORTING_FEED:-}" ]]; then
+  step "CanFx.Reporting: ${CANFX_REPORTING_VERSION:-?} ($CANFX_REPORTING_FEED)"
+else
+  step "CanFx.Reporting: $(sed -n 's:.*<CanFxReportingVersion>\(.*\)</CanFxReportingVersion>.*:\1:p' "$ROOT/Directory.Build.props" | head -n 1) (nuget.org)"
+fi
 
 rm -rf "$OUT" && mkdir -p "$OUT"
 failed=0
@@ -41,14 +48,24 @@ else
   step "TAMAM: şablonun tüm dosyaları git'te"
 fi
 
-# Yayınlanmamış CanFx paketleri: CanFx.* bu kaynaktan gelsin (nuget.config'e kaynak + eşleme eklenir).
+# Yayınlanmamış paketler (nuget.config'e kaynak + eşleme eklenir): CanFx.* → CANFX_FEED, CanFx.Reporting* →
+# CANFX_REPORTING_FEED. Yalnızca biri verildiyse diğeri nuget.org'dan gelir (daha özel desen kazanır).
 add_local_feed() {
-  python3 - "$1" "$CANFX_FEED" <<'PY'
+  python3 - "$1" "${CANFX_FEED:-}" "${CANFX_REPORTING_FEED:-}" <<'PY'
 import sys
-path, feed = sys.argv[1], sys.argv[2]
+path, core, reporting = sys.argv[1], sys.argv[2], sys.argv[3]
 text = open(path, encoding="utf-8").read()
-text = text.replace("  </packageSources>", f'    <add key="canfx-local" value="{feed}" />\n  </packageSources>', 1)
-text = text.replace("  </packageSourceMapping>", '    <packageSource key="canfx-local">\n      <package pattern="CanFx.*" />\n    </packageSource>\n  </packageSourceMapping>', 1)
+sources, mappings = [], []
+if core:
+    sources.append(f'    <add key="canfx-local" value="{core}" />')
+    mappings.append('    <packageSource key="canfx-local">\n      <package pattern="CanFx.*" />\n    </packageSource>')
+if reporting:
+    sources.append(f'    <add key="canfx-reporting-local" value="{reporting}" />')
+    mappings.append('    <packageSource key="canfx-reporting-local">\n      <package pattern="CanFx.Reporting*" />\n    </packageSource>')
+elif core:
+    mappings.append('    <packageSource key="nuget.org">\n      <package pattern="CanFx.Reporting*" />\n    </packageSource>')
+text = text.replace("  </packageSources>", "\n".join(sources) + "\n  </packageSources>", 1)
+text = text.replace("  </packageSourceMapping>", "\n".join(mappings) + "\n  </packageSourceMapping>", 1)
 open(path, "w", encoding="utf-8").write(text)
 PY
 }
@@ -66,7 +83,7 @@ variant() {
   if ! dotnet new canfx-monolith -n "$name" -o "$OUT/$name" "$@" >>"$LOG" 2>&1; then
     step "HATA: $name üretilemedi"; failed=1; return
   fi
-  [[ -n "${CANFX_FEED:-}" ]] && add_local_feed "$OUT/$name/nuget.config"
+  [[ -n "${CANFX_FEED:-}${CANFX_REPORTING_FEED:-}" ]] && add_local_feed "$OUT/$name/nuget.config"
   # Kullanıcının yapacağı gibi: paketi dotnet add package (canfxgen'in verdiği komut: Microsoft paketleri EF Core sürümüyle
   # aynı, .config/dotnet-tools.json → dotnet-ef), gerisi kurulu canfxgen'in "database" komutu (Rider: CanFx → Database);
   # sqlite yalnızca açılış testi için (choose-database.py).

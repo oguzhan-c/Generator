@@ -10,6 +10,10 @@ version = providers.gradleProperty("pluginVersion").get()
 
 kotlin {
     jvmToolchain(21)
+    // Her uyarı hata (C# tarafıyla aynı kural): uyarı giderilmeden eklenti derlenmez.
+    compilerOptions {
+        allWarningsAsErrors.set(true)
+    }
 }
 
 repositories {

@@ -4,14 +4,16 @@
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <!-- Her uyarı hata: derleyici, analizör (xUnit dahil), NuGet ve MSBuild uyarıları giderilmeden derleme geçmez (testler dahil). -->
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <MSBuildTreatWarningsAsErrors>true</MSBuildTreatWarningsAsErrors>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
 
     <!--
       Sürüm: canfxgen (CanFx.Generator) ve proje şablonu (CanFx.Templates) bu sürümle yayınlanır. CanFx paketlerinden
       bağımsızdır (CanFx: github.com/oguzhan-c/Core). CI etiketli derlemede sürümü etiketten alır (v0.2.0 → 0.2.0).
     -->
-    <VersionPrefix>0.7.0</VersionPrefix>
+    <VersionPrefix>0.8.0</VersionPrefix>
 
     <!--
       Şablonla oluşturulan projelerin kullandığı CanFx paket sürümü (nuget.org). Yeni CanFx sürümü çıkınca burası
@@ -20,8 +22,17 @@
     -->
     <CanFxVersion>0.6.0</CanFxVersion>
     <CanFxVersion Condition="'$(CANFX_VERSION)' != ''">$(CANFX_VERSION)</CanFxVersion>
-    <!-- canfxgen de CanFx.FakeData'yı kullanır: yerel Core paketleriyle derlemek için CANFX_FEED (klasör). -->
+    <!--
+      Raporlama paketlerinin (CanFx.Reporting.*) sürümü: ayrı repo (github.com/oguzhan-c/Reporting), Core'dan bağımsız.
+      Şablon (--Reporting true) ve canfxgen report bu sürümü kullanır. Yayınlanmamış raporlama paketleriyle denemek için:
+      CANFX_REPORTING_VERSION ve CANFX_REPORTING_FEED.
+    -->
+    <CanFxReportingVersion>0.7.0</CanFxReportingVersion>
+    <CanFxReportingVersion Condition="'$(CANFX_REPORTING_VERSION)' != ''">$(CANFX_REPORTING_VERSION)</CanFxReportingVersion>
+    <!-- canfxgen de CanFx.FakeData ve CanFx.Reporting.Documents'ı kullanır: yerel paketlerle derlemek için CANFX_FEED /
+         CANFX_REPORTING_FEED (klasör). -->
     <RestoreAdditionalProjectSources Condition="'$(CANFX_FEED)' != ''">$(CANFX_FEED)</RestoreAdditionalProjectSources>
+    <RestoreAdditionalProjectSources Condition="'$(CANFX_REPORTING_FEED)' != ''">$(RestoreAdditionalProjectSources);$(CANFX_REPORTING_FEED)</RestoreAdditionalProjectSources>
 
     <!-- Paket bilgileri -->
     <Authors>Oğuzhan Can</Authors>

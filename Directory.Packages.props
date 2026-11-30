@@ -5,8 +5,8 @@
 
     <!-- canfxgen generate fake-data: şablonun kullandığı CanFx sürümüyle aynı (Directory.Build.props → CanFxVersion; Core önce yayınlanmalı) -->
     <PackageVersion Include="CanFx.FakeData" Version="$(CanFxVersion)" />
-    <!-- canfxgen report: rapor tasarımcısının denetimi ve önizlemesi (Core önce yayınlanmalı / yerel paket) -->
-    <PackageVersion Include="CanFx.Reporting.Documents" Version="$(CanFxVersion)" />
+    <!-- canfxgen report: rapor tasarımcısının denetimi ve önizlemesi (Directory.Build.props → CanFxReportingVersion) -->
+    <PackageVersion Include="CanFx.Reporting.Documents" Version="$(CanFxReportingVersion)" />
 
     <!-- Test. xUnit v3: test projeleri kendi kendini çalıştıran exe'lerdir; Microsoft Testing Platform (global.json) ile çalışır -->
     <PackageVersion Include="xunit.v3" Version="4.0.2" />

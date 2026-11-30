@@ -3,6 +3,10 @@
   <PropertyGroup>
     <!-- CanFx paketlerinin sürümü: tek yerden güncellenir. -->
     <CanFxVersion>CANFX_PACKAGES_VERSION</CanFxVersion>
+<!--#if (Reporting)-->
+    <!-- Raporlama paketleri (CanFx.Reporting.*) ayrı sürümle yayınlanır. -->
+    <CanFxReportingVersion>CANFX_REPORTING_VERSION</CanFxReportingVersion>
+<!--#endif-->
   </PropertyGroup>
 
   <ItemGroup>
@@ -61,10 +65,10 @@
     <PackageVersion Include="CanFx.Settings.EntityFrameworkCore" Version="$(CanFxVersion)" />
 <!--#endif-->
 <!--#if (Reporting)-->
-    <PackageVersion Include="CanFx.Reporting" Version="$(CanFxVersion)" />
-    <PackageVersion Include="CanFx.Reporting.AspNetCore" Version="$(CanFxVersion)" />
-    <PackageVersion Include="CanFx.Reporting.Documents" Version="$(CanFxVersion)" />
-    <PackageVersion Include="CanFx.Reporting.EntityFrameworkCore" Version="$(CanFxVersion)" />
+    <PackageVersion Include="CanFx.Reporting" Version="$(CanFxReportingVersion)" />
+    <PackageVersion Include="CanFx.Reporting.AspNetCore" Version="$(CanFxReportingVersion)" />
+    <PackageVersion Include="CanFx.Reporting.Documents" Version="$(CanFxReportingVersion)" />
+    <PackageVersion Include="CanFx.Reporting.EntityFrameworkCore" Version="$(CanFxReportingVersion)" />
 <!--#endif-->
 <!--#if (Redis)-->
     <PackageVersion Include="CanFx.Caching.Redis" Version="$(CanFxVersion)" />
