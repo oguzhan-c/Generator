@@ -9,7 +9,9 @@ Yayın: `## [Unreleased]` altındakileri `## [x.y.z] - YYYY-AA-GG` başlığına
 
 ## [Unreleased]
 
-Hedef sürüm: 0.8.0 (CanFx 0.6.0 ile; önce Core yayınlanmalı).
+## [0.8.0] - 2026-11-29
+
+CanFx 0.6.0 ve CanFx.Reporting 0.7.0 (artık ayrı repo: github.com/oguzhan-c/Reporting) ile.
 
 ### Eklendi
 
@@ -66,6 +68,11 @@ Hedef sürüm: 0.8.0 (CanFx 0.6.0 ile; önce Core yayınlanmalı).
 - Rapor tasarımcısı: Scatter ve Bubble grafik türleri, ters değer ekseni / ters kategori özellikleri, seri düzenleyicisinde kabarcık büyüklüğü, grupta "Keep footer with last detail".
 - Rapor tasarımcısı: yerinde metin düzenleme (çift tık; Enter / Esc, Ctrl+E ifade düzenleyicisi), biçim çubuğunda yazı ailesi, altı / üstü çizili, ön ve arka plan rengi; renk özelliklerinde renk seçici; Expression Editor'da arama, renklendirme ve parantez / tırnak denetimi; Rich Text öğesi; alt bant ekleme / silme; Rule Sheet diyaloğu; yeni özellikler: Can publish, Style first, erişilebilir açıklama, kural adları, Excel hücre biçimi, bant biçimi ve kenarlığı, raporun yazı biçimi, tarih ekseni, pasta açısı ve yönü, not etiketleri, seri süzgeci ve ikincil eksen, sayı türü, etiketli PDF.
 - Rapor tasarımcısı: galeri (seçili öğeleri / bandı kaydet, galeriden ekle, raporu şablon olarak kaydet, şablondan yeni; ~/.canfx/report-gallery.json), grafik sihirbazı (tür, kategori, tarih gruplama, değer, seri alanı), veri kaynağı sihirbazı (Excel / JSON / HTTP / adlı SQL bağlantısı için kayıt kodu panoya, raporun kaynağı).
+- canfxgen: `report fonts` (Google Fonts kataloğu: `--search`, `--install <aile>`, `--font-cache`); `report preview --download-fonts` raporun eksik ailelerini indirir; önizleme biçimlerine `xls`, `rtf`, `mht`, `txt` eklendi; `validate` ve `preview` temel raporu (`baseReport`) birleştirip çalışır.
+- Rider tasarımcı (CanFx 0.6.0): Google Fonts yazı tipi seçici (yazı tipi alanlarında "…"; seçilen aile arka planda iner); üst / alt kenar boşluğu bantları ve dikey bantlar (sütun genişlikleriyle); rulo kağıt; ölçü birimi (cetvel mm / inç / px); PDF içeriği öğesi (Toolbox, Load PDF…, sayfa aralığı); düzenlenebilir alanlar (metin ve onay kutusu: Editable in preview, alan / grup kimliği, salt okunur); temel rapor (Base report); grafikte panel, işaret, çizgi stili / kalınlığı (seri düzenleyicisi), panel aralığı, eksen kırılması (elle ve otomatik); pivot başlık / toplam arka planı; dışa aktarma seçenekleri (PDF form izni, HTML yazı tipi gömme, CSV BOM, görüntü çözünürlüğü / kalitesi / tek dosya / saydamlık); Excel 97-2003, RTF ve metin önizlemesi.
+- Şablon: raporlamada `AddGoogleFonts()` (önbellek klasörü `Reporting:FontCache`).
+- Derleme: her uyarı hata (testler ve Kotlin eklentisi dahil: `allWarningsAsErrors`).
+- Rider tasarımcı: tablo hücresi düzenleyicisi (Edit Cells…: satırlar ve hücreler, sütun / satır birleştirme — Col span, Row span — hiza, kalın, renk, arka plan, biçim; tuvalde satır birleştirme çizilir); yapılandırılmış filtreler (`filters`: `alan İşleç değer, …` ya da `?parametre`); dikey bantlarda sütun sınırı (kesik çizgi, dışı gölgeli).
 
 ### Düzeltildi
 
