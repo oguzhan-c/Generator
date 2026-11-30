@@ -24,7 +24,7 @@
     <CanFxVersion Condition="'$(CANFX_VERSION)' != ''">$(CANFX_VERSION)</CanFxVersion>
     <!--
       Raporlama paketlerinin (CanFx.Reporting.*) sürümü: ayrı repo (github.com/oguzhan-c/Reporting), Core'dan bağımsız.
-      Şablon (--Reporting true) ve canfxgen report bu sürümü kullanır. Yayınlanmamış raporlama paketleriyle denemek için:
+      Şablon (Reporting seçeneği açıkken) ve canfxgen report bu sürümü kullanır. Yayınlanmamış raporlama paketleriyle denemek için:
       CANFX_REPORTING_VERSION ve CANFX_REPORTING_FEED.
     -->
     <CanFxReportingVersion>0.7.0</CanFxReportingVersion>
