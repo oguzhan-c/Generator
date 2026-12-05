@@ -44,6 +44,7 @@
                              id="com.canfx.canfxgen.settings" displayName="CanFx Generator"/>
     <notificationGroup id="canfxgen" displayType="BALLOON"/>
     <!-- Rapor tasarımcısı: .cfxreport dosyası Designer sekmesinde açılır (Text sekmesinde JSON). -->
+    <fileEditorProvider implementation="com.canfx.canfxgen.report.ReportWebEditorProvider" order="first"/>
     <fileEditorProvider implementation="com.canfx.canfxgen.report.ReportEditorProvider"/>
   </extensions>
 
@@ -60,6 +61,8 @@
               text="Generate CRUD..." description="Generates CRUD code for the selected entity (canfxgen crud)"/>
       <action id="CanFx.FakeData" class="com.canfx.canfxgen.FakeDataAction"
               text="Fake Data..." description="Reproducible fake data for the entity (EF Core HasData), with preview (canfxgen generate fake-data)"/>
+      <action id="CanFx.ReportSource" class="com.canfx.canfxgen.ReportSourceAction"
+              text="Report..." description="Report data source from the entity ([ReportSource] row type + AddSource) and optionally a report file; only when reporting is enabled (canfxgen generate report-source)"/>
       <action id="CanFx.Mechanisms" class="com.canfx.canfxgen.MechanismsAction"
               text="Mechanisms..." description="Shows caching, logging, transaction, secured operation and dynamic query as they are now; changed ones are applied with preview"/>
       <action id="CanFx.RateLimit" class="com.canfx.canfxgen.RateLimitAction"

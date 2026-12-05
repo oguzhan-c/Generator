@@ -84,7 +84,7 @@ class ReportEditorProvider : FileEditorProvider, DumbAware {
 
     override fun getEditorTypeId(): String = "canfx-report-designer"
 
-    override fun getPolicy(): FileEditorPolicy = FileEditorPolicy.PLACE_BEFORE_DEFAULT_EDITOR
+    override fun getPolicy(): FileEditorPolicy = FileEditorPolicy.HIDE_DEFAULT_EDITOR
 
     private companion object {
         val LOG = com.intellij.openapi.diagnostic.Logger.getInstance(ReportEditorProvider::class.java)
@@ -103,7 +103,7 @@ class ReportDesignerEditor(project: Project, private val file: VirtualFile) : Us
 
     override fun getPreferredFocusedComponent(): JComponent = panel.canvas
 
-    override fun getName(): String = "Designer"
+    override fun getName(): String = "Classic Designer"
 
     override fun setState(state: FileEditorState) = Unit
 
@@ -127,7 +127,7 @@ class ReportDesignerEditor(project: Project, private val file: VirtualFile) : Us
 /** Veri kaynağı ve alanları (canfxgen report schema). */
 internal data class SourceInfo(val name: String, val caption: String?, val fields: List<FieldInfo>)
 
-internal data class FieldInfo(val name: String, val type: String, val caption: String?)
+internal data class FieldInfo(val name: String, val type: String, val caption: String?, val format: String? = null)
 
 /** Property Grid'in üstündeki nesne seçicinin satırı. */
 private data class ObjectEntry(val label: String, val slot: String?, val item: MutableMap<String, Any?>?) {
@@ -829,7 +829,7 @@ internal class ReportDesignerPanel(
                 SourceInfo(
                     source.str("name") ?: "",
                     source.str("caption"),
-                    source["fields"].arr().map { it.obj() }.map { FieldInfo(it.str("name") ?: "", it.str("type") ?: "", it.str("caption")) },
+                    source["fields"].arr().map { it.obj() }.map { FieldInfo(it.str("name") ?: "", it.str("type") ?: "", it.str("caption"), it.str("format")) },
                 )
             }
             ApplicationManager.getApplication().invokeLater({

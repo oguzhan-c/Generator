@@ -12,6 +12,7 @@ CanFx çözümünde sağ tık (Solution Explorer ya da editör) → **CanFx** al
 | **Database** | Çözümün herhangi bir yeri | `database postgres \| sqlserver` (5 dosyadaki hazır yorumlar açılır, diğeri kapanır; başka veritabanı elle) |
 | **Migrations** → Add Migration / Update Database / Remove Last Migration | Çözümün herhangi bir yeri | `migration add` / `update` / `remove` (Persistence + WebAPI kendiliğinden; ilk migration'da StartupMode = Migrate seçeneği) |
 | **Features** | Çözümün herhangi bir yeri | `add` / `remove feature` (önizlemeli) |
+| **Report for {Entity}** | Entity dosyası (yalnızca projede raporlama açıksa) | Adım adım Report Wizard (tür, sütunlar, gruplama, toplamlar, stil; canlı önizleme) → `generate report-source --report-file` (önizlemeli): satır tipi + `AddSource` + hazır rapor, tasarımcıda açılır |
 
 **Rapor tasarımcısı:** `.cfxreport` dosyası açılınca **Designer** sekmesi gelir (JSON **Text** sekmesinde kalır).
 
