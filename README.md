@@ -28,6 +28,7 @@ canfxgen generate crud                                # entity ve mekanizmalar s
 canfxgen generate crud Brand -c -l -t -s -d           # soru sormadan
 canfxgen generate command SyncBrand Brands -e Put     # özelliğe komut
 canfxgen generate query GetBrandByName Brands         # özelliğe sorgu
+canfxgen generate report-source Sale --report Satislar # rapor veri kaynağı (+ rapor dosyası); raporlama açıksa
 canfxgen generate dynamic-query Brand                 # CRUD'a sonradan dinamik sorgu
 canfxgen entities | features                          # listeler
 canfxgen --help | canfxgen generate --help

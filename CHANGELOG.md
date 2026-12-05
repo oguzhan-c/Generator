@@ -9,12 +9,51 @@ Yayın: `## [Unreleased]` altındakileri `## [x.y.z] - YYYY-AA-GG` başlığına
 
 ## [Unreleased]
 
+### Eklendi
+
+- Rider: **Report for {Entity}...** ilişkili entity'ler varsa önce **Related Data** penceresini açar: her ilişki için alınacak
+  alanlar seçilir (`--relations`), sihirbaz bu alanlarla birlikte açılır (sütun ya da grup yapılabilir).
+
+- canfxgen: `generate report-source` ilişkileri EF Core modelinden (koddaki yabancı anahtarlardan) okur. `--relations auto` ya da
+  `--relations Category,Supplier.Code` ilişkili entity'nin alanlarını satıra ekler (`CategoryId` → `CategoryName`; sorguda alt sorgu,
+  SQL'e çevrilir). `--master Order` ana-detay kaynağı üretir: ananın görünen alanı ve tarihi satıra girer, `--report` ile oluşan
+  rapor ana kayda göre gruplu kurulur. `--describe` çıktısında `relations`, `details` ve `groupField` vardır.
+- canfxgen: `report auto` başlığı olmayan alanlara okunur ad verir (`UnitsInStock` → `Units in stock`).
+
+- Rider (web tasarımcı): **Preview** sekmesi (`canfxgen report preview` çıktısı tasarımcının içinde), sihirbazda **şablon
+  galerisi** (26 hazır rapor; eklentiyle gelen `canfx-designer/templates.js`) ve **ifade düzenleyici** (fonksiyon listesi
+  `canfxgen report functions`'tan).
+
+- Rider: **Report Wizard** DevExpress'teki gibi adım adım: rapor türü (Tablo / Gruplu / Özet), veri ve sütunlar (sıra, başlık),
+  gruplama, toplamlar (Sum, Avg, Min, Max, Count), düzen ve renk takımı, başlık; sağda raporun canlı küçük önizlemesi.
+  Entity'ye sağ tık → **Report for {Entity}...** artık bu sihirbazı açar (kaynak adı ve rapor dosyası adı da burada sorulur);
+  tasarımcıdaki **Report Wizard** da aynı sihirbazı kullanır. Sütun genişlikleri türe göre orantılıdır (metin geniş, sayı ve
+  tarih orta, evet/hayır dar); başlık satırı ve grup şeritleri seçilen renk takımıyla biçimlenir.
+- canfxgen: `generate report-source --report-file <json>`: `--report` ile oluşturulan rapor dosyasının içeriği iskelet yerine
+  verilen JSON'dur (sihirbazın raporu). İçerik yazılmadan önce okunur; bozuksa açık bir hata verir.
+
+### Düzeltildi
+
+- canfxgen `generate fake-data`: soft delete'li entity'lerde (FullAudited, `ISoftDeletable`) `HasData` satırlarına
+  `IsDeleted = false` yazılır. Eksikken uygulama açılışta EF model doğrulamasında düşüyordu ("no value was provided for
+  the required property 'IsDeleted'").
+- Şablon CanFx 0.6.1 ile: PostgreSQL / SQL Server seçilen projelerde açılışta seed sırasında
+  "'NpgsqlRetryingExecutionStrategy' does not support user-initiated transactions" hatası giderildi.
+
 ## [0.8.0] - 2026-11-29
 
 CanFx 0.6.0 ve CanFx.Reporting 0.7.0 (artık ayrı repo: github.com/oguzhan-c/Reporting) ile.
 
 ### Eklendi
 
+- canfxgen: `generate report-source <Entity>`: entity'den rapor veri kaynağı. `Persistence/Reports/{Entity}ReportRow.cs`
+  (`[ReportSource]` satır tipi; `Id` gizli, ondalıklar `N2`, denetimli entity'lerde `CreatedAt`; başlıklar `[ReportField]`)
+  ve `PersistenceServiceRegistration`'a `reporting.AddSource(...)` (`// canfxgen:report-sources` işaretine; işareti olmayan
+  eski projelerde raporlama kurulumunun altına, işaretiyle). `--name`, `--caption`, `--fields`, `--captions`, `--report <Ad>`
+  (bu kaynaktan rapor dosyası), `--describe`, `--preview`. Raporlama kapalıysa ya da entity'nin DbSet'i yoksa açıklayıcı hata.
+- Rider: entity'ye sağ tık → **CanFx → Report for {Entity}...** (yalnızca projede raporlama açıksa): kaynak adı, görünen
+  ad, alanlar ve başlıkları, isteğe bağlı rapor dosyası; önizlemeden sonra rapor tasarımcıda açılır.
+- Şablon: raporlamada `// canfxgen:report-sources` işareti (kaynak kayıtları buraya eklenir).
 - canfxgen: `generate fake-data <Entity>`: entity'ye özel, tekrarlanabilir Türkçe sahte veri (CanFx.FakeData). Değerler
   üretim anında hesaplanır ve `Persistence/EntityConfigurations/FakeData/{Entity}FakeData.cs`'e sabit olarak yazılır;
   `{Entity}Configuration`'a `builder.HasData(...)` eklenir. Aynı ayarlar aynı dosyayı verir (migration boşuna değişmez);
