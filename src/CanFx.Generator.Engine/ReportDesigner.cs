@@ -290,7 +290,15 @@ public static class ReportDesigner
     /// Yeni rapor dosyasını yazar ve dosyanın projesine <c>&lt;EmbeddedResource Include="Reports\**\*.cfxreport" /&gt;</c>
     /// ekler (yoksa). Klasör verilmezse CanFx çözümünde Persistence/Reports, değilse çalışılan klasörde Reports.
     /// </summary>
-    public static GenerationPlan PlanNewReport(string root, string name, ReportSourceModel source, string? folder)
+    /// <param name="root">Çözümün (ya da çalışılan) kök klasörü.</param>
+    /// <param name="name">Rapor adı (dosya adı).</param>
+    /// <param name="source">Raporun veri kaynağı.</param>
+    /// <param name="folder">Rapor klasörü; boşsa Persistence/Reports.</param>
+    /// <param name="content">
+    /// Hazır rapor JSON'u (Report Wizard'ın çıktısı); verilirse iskelet yerine yazılır. Yazılmadan önce okunur
+    /// (biçim hatası <see cref="GeneratorException"/>), rapor adı ve veri kaynağı boşsa bu çağrıdakilerle tamamlanır.
+    /// </param>
+    public static GenerationPlan PlanNewReport(string root, string name, ReportSourceModel source, string? folder, string? content = null)
     {
         if (string.IsNullOrWhiteSpace(name) || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
             throw new GeneratorException($"Geçersiz rapor adı: '{name}'.");
@@ -298,7 +306,27 @@ public static class ReportDesigner
         string directory = folder is not null ? Path.GetFullPath(folder) : DefaultFolder(root);
         string path = Path.Combine(directory, name + ReportDocumentJson.Extension);
         var plan = new GenerationPlan();
-        plan.AddFile(path, ReportDocumentJson.Serialize(NewReport(name, source)) + "\n");
+        ReportDocument document;
+        if (content is null)
+        {
+            document = NewReport(name, source);
+        }
+        else
+        {
+            try
+            {
+                document = ReportDocumentJson.Deserialize(content);
+            }
+            catch (ReportDefinitionException exception)
+            {
+                throw new GeneratorException($"Rapor içeriği geçersiz: {exception.Message}");
+            }
+
+            document.Name ??= name;
+            document.DataSource ??= source.Name;
+        }
+
+        plan.AddFile(path, ReportDocumentJson.Serialize(document) + "\n");
 
         if (ProjectOf(directory) is { } project)
         {

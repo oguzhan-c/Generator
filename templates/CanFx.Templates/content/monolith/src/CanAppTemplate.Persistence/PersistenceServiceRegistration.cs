@@ -128,8 +128,6 @@ public static class PersistenceServiceRegistration
 #if (Reporting)
 
         // Raporlar: veri kaynakları, kayıtlı raporlar ve belge raporları (Reports/*.cfxreport; uçlar WebApi'de: /api/reporting).
-        // TODO(canfxgen): Rapor veri kaynaklarını ekle: .AddSource("orders", sp => sp.GetRequiredService<BaseDbContext>().Orders.Select(...), o => o.Field(...))
-        // Satır tipini [ReportSource("orders")] ile işaretlersen Rider'daki rapor tasarımcısı alanları görür.
         CanReportingBuilder reporting = services.AddCanReporting()
             .UseEntityFrameworkStore<BaseDbContext>()
             .AddDocuments(typeof(PersistenceServiceRegistration).Assembly)
@@ -150,6 +148,10 @@ public static class PersistenceServiceRegistration
             if (configuration["Reporting:FontCache"] is { Length: > 0 } cache)
                 o.CacheDirectory = cache;
         });
+
+        // Rapor veri kaynakları: entity'ye sağ tık → CanFx → Report... ya da 'canfxgen generate report-source <Entity>'
+        // (Reports/{Entity}ReportRow.cs + buraya bir AddSource satırı). Elle: reporting.AddSource("orders", sp => ...Orders.Select(...)).
+        // canfxgen:report-sources
 #endif
 #if (MultiTenancy)
 

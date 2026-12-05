@@ -20,7 +20,7 @@
       güncellenir ve şablon yeniden yayınlanır. Yayınlanmamış Core paketleriyle denemek için: CANFX_VERSION ve
       CANFX_FEED ortam değişkenleri (build/pack-local.sh, templates/verify-templates.sh).
     -->
-    <CanFxVersion>0.6.0</CanFxVersion>
+    <CanFxVersion>0.6.1</CanFxVersion>
     <CanFxVersion Condition="'$(CANFX_VERSION)' != ''">$(CANFX_VERSION)</CanFxVersion>
     <!--
       Raporlama paketlerinin (CanFx.Reporting.*) sürümü: ayrı repo (github.com/oguzhan-c/Reporting), Core'dan bağımsız.

@@ -25,6 +25,8 @@ internal sealed class Arguments
     {
         "plural", "endpoint-method", "output", "database", "folder", "id", "count", "permit", "window", "partition-by", "data", "sample-kinds", "startup-mode",
         "seed", "kinds", "start-id", "source", "format", "culture", "lang", "params", "project", "fonts",
+        "name", "caption", "fields", "captions", "report", "report-file",
+        "groups", "title", "orientation", "relations", "master",
     };
 
     private readonly Dictionary<string, string?> _options = new(StringComparer.OrdinalIgnoreCase);

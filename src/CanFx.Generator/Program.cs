@@ -132,6 +132,7 @@ int Generate(Arguments a)
         "crud" => Crud(a, entityIndex: 2),
         "entity" => Entity(a),
         "fake-data" => FakeData(a),
+        "report-source" => ReportSource(a),
         "seeder" => Fail("'generate seeder' kaldırıldı. Sahte veri: canfxgen generate fake-data <Entity>; kimlik verisi (rol, yetki, yönetici) Persistence/Seeding/IdentitySeed.cs'te.", a.Json),
         "command" => Request(a, isCommand: true),
         "query" => Request(a, isCommand: false),
@@ -254,6 +255,45 @@ int FakeData(Arguments a)
     return Report(a, layout, plan.Apply(force: true), title, warnings, new { entity.Name, state.Count, state.Seed });
 }
 
+// ================================================================ generate report-source
+
+int ReportSource(Arguments a)
+{
+    if (!a.Json)
+        Banner();
+    (SolutionLayout layout, EntityModel entity) = SelectEntity(a, 2);
+    var options = new ReportSourceGenerationOptions
+    {
+        Name = a.Option("name"),
+        Caption = a.Option("caption"),
+        Fields = a.Option("fields") is { } fields ? fields.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) : null,
+        Captions = a.Option("captions") is { } captions ? FakeDataGenerator.ParseKinds(captions) : null,
+        Report = a.Option("report"),
+        ReportFile = a.Option("report-file"),
+        Plural = a.Option("plural"),
+        Relations = a.Option("relations") is { } relations ? relations.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) : null,
+        Master = a.Option("master"),
+    };
+
+    // IDE diyaloğu: önerilen ad, alanlar, raporlamanın açık olup olmadığı.
+    if (a.Flag("describe"))
+    {
+        ReportSourceDescription description = ReportSourceGenerator.Describe(layout, entity, options);
+        return PrintJson(new { ok = true, solution = layout.Root, reportingEnabled = ReportSourceGenerator.IsReportingEnabled(layout), reportSource = description });
+    }
+
+    GenerationPlan plan = ReportSourceGenerator.Plan(layout, entity, options);
+    ReportSourceDescription state = ReportSourceGenerator.Describe(layout, entity, options);
+    string title = $"{entity.Name}: \"{state.Name}\" rapor kaynağı";
+    string next = options.Report is { Length: > 0 }
+        ? $"Rapor: Reports/{options.Report}.cfxreport (Rider'da Designer → Report Wizard)."
+        : $"Rapor oluştur: canfxgen report new <Ad> --source {state.Name}";
+    string[] warnings = [.. state.Warnings, next, "Uygulamayı yeniden başlat: kaynak GET /api/reporting/sources listesinde görünür."];
+    if (a.Flag("preview") || a.Flag("dry-run"))
+        return PrintPreview(a, layout, plan, title, warnings);
+    return Report(a, layout, plan.Apply(), title, warnings, new { entity.Name, Source = state.Name });
+}
+
 // ================================================================ report (Rider rapor tasarımcısı)
 
 int ReportCommand(Arguments a)
@@ -319,6 +359,49 @@ int ReportCommand(Arguments a)
 
             GenerationPlan plan = ReportDesigner.PlanNewReport(root, name, source, a.Option("folder"));
             string[] next = ["Raporları kaydet: services.AddCanReporting()...AddDocuments(typeof(<raporların projesindeki bir tip>).Assembly)"];
+            if (a.Flag("preview") || a.Flag("dry-run"))
+                return ReportPreviewPlan(a, root, plan, $"{name} raporu ({source.Name})", next);
+            IReadOnlyList<ChangeResult> results = plan.Apply(force: a.Flag("force"));
+            return ReportChanges(a, root, results, $"{name} raporu ({source.Name})", next);
+        }
+
+        case "auto":
+        {
+            IReadOnlyList<ReportSourceModel> sources = ReportDesigner.ReadSources(root);
+            if (sources.Count == 0)
+                throw new GeneratorException("[ReportSource(\"ad\")] ile işaretli veri kaynağı yok. Satır tipini işaretleyip tekrar dene.");
+            string sourceName = a.Option("source") ?? (sources.Count == 1 ? sources[0].Name : Select($"Hangi {G("veri kaynağı")}?", sources.Select(s => s.Name).ToList()));
+            ReportSourceModel source = sources.FirstOrDefault(s => string.Equals(s.Name, sourceName, StringComparison.OrdinalIgnoreCase))
+                ?? throw new GeneratorException($"'{sourceName}' veri kaynağı yok. Kaynaklar: {string.Join(", ", sources.Select(s => s.Name))}.");
+            string name = a.Positional(2) ?? source.Caption ?? source.Name;
+            var options = new ReportAutoOptions
+            {
+                Title = a.Option("title"),
+                Fields = NameList(a.Option("fields")),
+                Groups = NameList(a.Option("groups")),
+                Totals = !a.Flag("no-totals"),
+                Orientation = a.Option("orientation")?.ToLowerInvariant() switch
+                {
+                    null or "auto" => null,
+                    "portrait" => CanFx.Reporting.Documents.PageOrientation.Portrait,
+                    "landscape" => CanFx.Reporting.Documents.PageOrientation.Landscape,
+                    string other => throw new GeneratorException($"--orientation portrait, landscape ya da auto olabilir ('{other}' değil)."),
+                },
+            };
+            ReportAutoPlan layout = ReportAutoLayout.Plan(source, options);
+            string content = CanFx.Reporting.Documents.ReportDocumentJson.Serialize(ReportAutoLayout.Build(name, source, options));
+
+            // --print: dosya yazılmaz; rapor ve algoritmanın kararı döner (tasarımcıdaki sihirbaz bunu kullanır).
+            if (a.Flag("print"))
+            {
+                if (a.Json)
+                    return PrintJson(new { ok = true, root, source = source.Name, layout, report = content });
+                Console.WriteLine(content);
+                return 0;
+            }
+
+            GenerationPlan plan = ReportDesigner.PlanNewReport(root, name, source, a.Option("folder"), content);
+            string[] next = layout.Skipped.Count == 0 ? [] : [$"Sayfaya sığmayan alanlar çıkarıldı: {string.Join(", ", layout.Skipped)}"];
             if (a.Flag("preview") || a.Flag("dry-run"))
                 return ReportPreviewPlan(a, root, plan, $"{name} raporu ({source.Name})", next);
             IReadOnlyList<ChangeResult> results = plan.Apply(force: a.Flag("force"));
@@ -955,6 +1038,9 @@ int Fail(string message, bool asJson)
     return 2;
 }
 
+static IReadOnlyList<string> NameList(string? text) =>
+    text is null ? [] : text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
 static int Print(string text)
 {
     Console.WriteLine(text);
@@ -1026,6 +1112,10 @@ static string ReportHelp() => """
         schema                    [ReportSource("ad")] ile işaretli satır tipleri ve alanları (kod derlenmeden okunur)
         list                      Çözümdeki .cfxreport dosyaları
         functions                 İfade fonksiyonları (ifade editörünün otomatik tamamlaması)
+        auto [Ad] --source <kaynak> Şemadan otomatik rapor: alanları seçer ve sıralar, sütun genişliklerini ve sayfa yönünü
+                                  ayarlar, sayısal alanların toplamını yazar. --fields a,b (sütunlar, sırayla), --groups a,b
+                                  (dıştan içe), --no-totals, --orientation portrait|landscape|auto, --title <başlık>,
+                                  --print (dosya yazmadan raporu ve kararı döndürür), --folder, --preview, --force
         new <Ad> --source <kaynak>  Yeni rapor iskeleti (başlık, sütunlar, Sayfa X / Y). Klasör: --folder (varsayılan
                                   Persistence/Reports); projeye EmbeddedResource satırı eklenir. --preview, --force
         validate <dosya>          Bütün hatalar (çalışma zamanıyla aynı denetim; alt raporlar dahil)
@@ -1054,6 +1144,9 @@ static string GenerateHelp() => """
         canfxgen generate crud src/Shop.Domain/Entities/Brand.cs --plural Brands
         canfxgen generate fake-data Category --count 10
         canfxgen generate fake-data Product --count 50 --kinds "Name=ProductName; Price=Price(50, 5000)"
+        canfxgen generate report-source Sale --report Satislar
+        canfxgen generate report-source Product --relations auto          (CategoryId → CategoryName; EF Core modelinden)
+        canfxgen generate report-source OrderLine --master Order --report Siparisler   (ana-detay: siparişe göre gruplu)
         canfxgen generate command SyncBrand Brands -e Put
         canfxgen generate query GetBrandByName Brands -c -s
         canfxgen generate dynamic-query Brand
@@ -1072,6 +1165,15 @@ static string GenerateHelp() => """
                                           --kinds "Name=ProductName; Price=Price(50, 5000); Status=Pick(Draft, Active)",
                                           --kinds-list (türler), --describe (alanlar + örnek kayıtlar, JSON),
                                           --remove (dosyayı ve HasData satırını siler), --preview
+        report-source [Entity]            Rapor veri kaynağı (raporlama açıksa): Persistence/Reports/{Entity}ReportRow.cs
+                                          ([ReportSource], alanların başlık / biçim / gizliliği) ve
+                                          PersistenceServiceRegistration'a reporting.AddSource(...).
+                                          --name <kaynak> (çoğulun camelCase'i), --caption <görünen ad>,
+                                          --fields "OrderNo,OrderDate,Quantity" (varsayılan: hepsi),
+                                          --captions "OrderNo=Sipariş no; Quantity=Adet",
+                                          --report <Ad> (bu kaynaktan Reports/<Ad>.cfxreport da),
+                                          --report-file <json> (raporun içeriği: Rider Report Wizard'ın çıktısı; yoksa iskelet),
+                                          --describe (JSON), --preview
         command [Ad] [Özellik]            Özelliğe komut (+ yanıt, validator, yetki, controller ucu)
         query [Ad] [Özellik]              Özelliğe sorgu (+ yanıt, validator, yetki, controller ucu)
         dynamic-query [Entity]            CRUD'a sonradan dinamik filtre/sıralama sorgusu

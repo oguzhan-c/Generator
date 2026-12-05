@@ -248,6 +248,9 @@ CS
     run_cangen add feature multi-tenancy                      # sütun ekler; veri taşıma kullanıcıda
     run_cangen add feature resilience
     run_cangen add feature event-bus                          # outbox tabloları; broker yok (TODO)
+    run_cangen generate report-source Brand --report Markalar # rapor kaynağı (işaret, yamayla gelen şablondan) + rapor dosyası
+    run_cangen generate report-source Tag --name etiketler --fields "Name" --captions "Name=Etiket"   # int anahtar, denetimsiz
+    run_cangen report validate src/Minimal.Persistence/Reports/Markalar.cfxreport
   fi
   if [[ "$name" == "Full" ]]; then
     run_cangen remove feature realtime

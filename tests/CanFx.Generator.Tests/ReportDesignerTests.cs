@@ -95,6 +95,43 @@ public sealed class ReportDesignerTests
     }
 
     [Fact]
+    public void Auto_report_orders_fields_fits_the_page_and_is_valid()
+    {
+        using TestSolution solution = Solution();
+        ReportSourceModel orders = ReportDesigner.ReadSources(solution.Root).Single(s => s.Name == "orders");
+
+        ReportAutoPlan plan = ReportAutoLayout.Plan(orders, new ReportAutoOptions());
+
+        // Anahtar (id) girmez; ad benzeri alan başta, tarih sonda. Sütunlar sayfanın iç genişliğini tam doldurur.
+        Assert.Equal(["customer", "status", "orderDate"], plan.Columns.Select(c => c.Field));
+        Assert.Equal(PageOrientation.Portrait, plan.Orientation);
+        Assert.Equal(new ReportPage().ContentWidth, plan.Columns[^1].X + plan.Columns[^1].Width, 1);
+        Assert.Contains("status", plan.GroupCandidates);
+
+        var options = new ReportAutoOptions { Groups = ["Status"] };
+        ReportDocument document = ReportAutoLayout.Build("Siparisler", orders, options);
+        Assert.Equal("[status]", Assert.Single(document.Groups).Expression);
+        Assert.DoesNotContain(document.Detail!.Items.OfType<TextItem>(), t => t.Text == "{[status]}"); // grup alanı sütun olmaz
+
+        string content = ReportDocumentJson.Serialize(document);
+        Assert.All(ReportDesigner.PlanNewReport(solution.Root, "Siparisler", orders, folder: null, content).Apply(), r => Assert.NotEqual(ChangeKind.Failed, r.Kind));
+        Assert.Empty(ReportDesigner.Validate(solution.Root, Path.Combine(solution.Root, "src/Shop.Persistence/Reports/Siparisler.cfxreport")));
+    }
+
+    [Fact]
+    public void Auto_report_totals_numbers_and_draws_booleans_as_check_boxes()
+    {
+        using TestSolution solution = Solution();
+        ReportSourceModel lines = ReportDesigner.ReadSources(solution.Root).Single(s => s.Name == "lines");
+
+        ReportDocument document = ReportAutoLayout.Build("Satirlar", lines, new ReportAutoOptions());
+
+        Assert.Contains(document.ReportFooter!.Items.OfType<TextItem>(), t => t.Text == "{Sum([amount])}");
+        Assert.Contains(document.Detail!.Items.OfType<CheckBoxItem>(), c => c.Checked == "[isGift]");
+        Assert.Throws<GeneratorException>(() => ReportAutoLayout.Plan(lines, new ReportAutoOptions { Fields = ["nope"] }));
+    }
+
+    [Fact]
     public void Validation_reports_unknown_fields_and_sources()
     {
         using TestSolution solution = Solution();

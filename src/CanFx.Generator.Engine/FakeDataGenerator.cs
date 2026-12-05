@@ -317,6 +317,7 @@ public static partial class FakeDataGenerator
         var seen = context.Fields.Where(f => f.Unique).ToDictionary(f => f.Property.Name, _ => new HashSet<string>(StringComparer.OrdinalIgnoreCase), StringComparer.Ordinal);
 
         var rows = new List<Dictionary<string, Value>>(count);
+        bool softDelete = context.Entity.IsSoftDeletable && context.Fields.All(f => f.Property.Name != "IsDeleted");
         for (int i = 0; i < count; i++)
         {
             var row = new FakeRow(i);
@@ -335,11 +336,18 @@ public static partial class FakeDataGenerator
                 values["CreatedAt"] = new Value(created, DateLiteral(created, "DateTimeOffset"));
             }
 
+            // Soft delete (FullAudited / ISoftDeletable): IsDeleted zorunlu bool; HasData anonim nesnede verilmezse EF
+            // "no value was provided for the required property 'IsDeleted'" ile model doğrulamasında düşer.
+            if (softDelete)
+                values["IsDeleted"] = new Value(false, "false");
+
             // Alan sırası entity'deki gibi (Id ilk).
             var keys = new List<string> { "Id" };
             keys.AddRange(context.Fields.Select(f => f.Property.Name));
             if (context.Entity.IsAudited)
                 keys.Add("CreatedAt");
+            if (softDelete)
+                keys.Add("IsDeleted");
             rows.Add(keys.ToDictionary(k => k, k => values[k], StringComparer.Ordinal));
         }
 

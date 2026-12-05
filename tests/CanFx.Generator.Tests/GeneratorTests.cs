@@ -507,6 +507,8 @@ public sealed class CrudGeneratorTests
         Assert.Contains("Status = ProductStatus.", productData);
         Assert.Contains("Note = (string?)null", productData);
         Assert.Contains("CreatedAt = new DateTimeOffset(", productData);
+        Assert.Equal(3, Regex.Matches(productData, @"IsDeleted = false \}").Count); // FullAudited: EF HasData zorunlu alanı ister
+        Assert.DoesNotContain("IsDeleted", categoryData);                             // soft delete olmayan entity
         Assert.Matches(@"Price = \d+(\.\d+)?m,", productData);
         IEnumerable<string> categoryIds = Regex.Matches(categoryData, @"Id = (?<id>Guid\.Parse\(""[^""]+""\))").Select(m => m.Groups["id"].Value);
         foreach (Match id in Regex.Matches(productData, @"CategoryId = (?<id>[^,]+),"))
