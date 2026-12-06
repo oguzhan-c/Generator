@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Testler. xUnit v3: test projesi kendi kendini çalıştıran bir programdır; "dotnet test" (global.json: Microsoft Testing Platform) ile çalışır. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\CanAppTemplate.Domain\CanAppTemplate.Domain.csproj" />
+  </ItemGroup>
+
+</Project>

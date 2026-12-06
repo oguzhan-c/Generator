@@ -1,0 +1,26 @@
+Starting a Gradle Daemon (subsequent builds will be faster)
+Calculating task graph as configuration cache cannot be reused because cached version information for com.jetbrains.intellij.java:java-compiler-ant-tasks:{strictly [253, 253.30387.149]; prefer 253.30387.149} has expired.
+> Task :checkKotlinGradlePluginConfigurationErrors SKIPPED
+
+> Task :initializeIntellijPlatformPlugin
+[org.jetbrains.intellij.platform] IntelliJ Platform Gradle Plugin is outdated: 2.19.0. Update `org.jetbrains.intellij.platform` to: 2.20.1
+
+> Task :generateManifest UP-TO-DATE
+> Task :patchPluginXml
+> Task :processResources
+> Task :compileKotlin
+> Task :compileJava NO-SOURCE
+> Task :classes
+> Task :instrumentCode
+> Task :jar
+> Task :instrumentedJar
+> Task :composedJar
+> Task :prepareSandbox
+> Task :buildSearchableOptions SKIPPED
+> Task :prepareJarSearchableOptions SKIPPED
+> Task :jarSearchableOptions SKIPPED
+> Task :buildPlugin
+
+BUILD SUCCESSFUL in 13s
+11 actionable tasks: 10 executed, 1 up-to-date
+Configuration cache entry stored.

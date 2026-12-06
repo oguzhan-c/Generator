@@ -45,7 +45,6 @@
     <notificationGroup id="canfxgen" displayType="BALLOON"/>
     <!-- Rapor tasarımcısı: .cfxreport dosyası Designer sekmesinde açılır (Text sekmesinde JSON). -->
     <fileEditorProvider implementation="com.canfx.canfxgen.report.ReportWebEditorProvider" order="first"/>
-    <fileEditorProvider implementation="com.canfx.canfxgen.report.ReportEditorProvider"/>
   </extensions>
 
   <actions>
