@@ -6,7 +6,7 @@
 |---|---|---|
 | Proje şablonu | `CanFx.Templates` (`dotnet new canfx-monolith`) | CanFx paketleriyle katmanlı (DDD / Clean Architecture) .NET 10 çözümü |
 | canfxgen | `CanFx.Generator` (dotnet tool) | Entity'den CRUD (CQRS) kodu, özelliğe komut / sorgu |
-| Rider eklentisi | `rider-plugin/` | Entity'ye sağ tık → CanFx: Generate CRUD (canfxgen'i çağırır) |
+| Rider eklentisi | `rider-plugin/` | Entity'ye sağ tık → CanFx: Generate CRUD, Report ... (canfxgen'i çağırır); `.cfxreport` dosyaları için gömülü web tasarımcı |
 
 CanFx paketleri bu repoda değil; şablonla oluşturulan projeler onları nuget.org'dan alır.
 
@@ -29,6 +29,10 @@ canfxgen generate crud Brand -c -l -t -s -d           # soru sormadan
 canfxgen generate command SyncBrand Brands -e Put     # özelliğe komut
 canfxgen generate query GetBrandByName Brands         # özelliğe sorgu
 canfxgen generate report-source Sale --report Satislar # rapor veri kaynağı (+ rapor dosyası); raporlama açıksa
+canfxgen generate report-source Order --relations auto # ilişkili tabloların alanlarıyla (EF Core modelinden)
+canfxgen generate report-source OrderDetail --master Order --report Siparisler   # ana-detay rapor
+canfxgen report auto Satislar --source sales          # kaynağın alanlarından otomatik yerleşimli rapor
+canfxgen report validate | preview | list | schema    # rapor dosyaları: denetle, önizle (HTML / PDF), listele, alanlar
 canfxgen generate dynamic-query Brand                 # CRUD'a sonradan dinamik sorgu
 canfxgen entities | features                          # listeler
 canfxgen --help | canfxgen generate --help

@@ -7,10 +7,18 @@ Bu dosya [Keep a Changelog](https://keepachangelog.com/tr-TR/1.1.0/) biçiminded
 Yayın: `## [Unreleased]` altındakileri `## [x.y.z] - YYYY-AA-GG` başlığına taşı, `Directory.Build.props`'taki
 `VersionPrefix`'i bir sonraki sürüme al, commit'le ve `vx.y.z` etiketini push et.
 
+### Kaldırıldı
+
+- Rider: eski (Swing) rapor tasarımcısı kaldırıldı; `.cfxreport` dosyaları yalnızca gömülü web tasarımcıda açılır
+  (tarayıcı bileşeni kapalıysa düz JSON olarak).
+
+
 ## [Unreleased]
 
 ### Eklendi
 
+- Şablon: `tests/{Ad}.Tests` test projesi (xUnit v3, örnek `Check` testleri) ve `global.json` (Microsoft Testing
+  Platform); `dotnet test` çözümdeki testleri çalıştırır. `verify-templates.sh` üretilen çözümlerin testlerini de koşar.
 - Rider: **Report for {Entity}...** ilişkili entity'ler varsa önce **Related Data** penceresini açar: her ilişki için alınacak
   alanlar seçilir (`--relations`), sihirbaz bu alanlarla birlikte açılır (sütun ya da grup yapılabilir).
 
