@@ -98,5 +98,8 @@
     <!-- Hangfire deposu: başlangıçta bellek içi. Kalıcı depo için Hangfire.PostgreSql ya da Hangfire.SqlServer ekle (dotnet add src/CanAppTemplate.Infrastructure package ...). -->
     <PackageVersion Include="Hangfire.InMemory" Version="1.0.0" />
 <!--#endif-->
+
+    <!-- Test (tests/): xUnit v3 -->
+    <PackageVersion Include="xunit.v3" Version="4.0.2" />
   </ItemGroup>
 </Project>

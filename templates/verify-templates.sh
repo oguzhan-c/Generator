@@ -106,6 +106,11 @@ variant() {
   fi
   if dotnet build "$OUT/$name/$(code_name "$name").slnx" -c Debug >>"$LOG" 2>&1; then
     step "TAMAM: $name derlendi"
+    if (cd "$OUT/$name" && dotnet test --no-build) >>"$LOG" 2>&1; then
+      step "TAMAM: $name testleri geçti"
+    else
+      step "HATA: $name testleri geçmedi"; failed=1
+    fi
   else
     step "HATA: $name derlenemedi"; failed=1
   fi

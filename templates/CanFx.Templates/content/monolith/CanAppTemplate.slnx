@@ -6,9 +6,13 @@
     <Project Path="src/CanAppTemplate.Infrastructure/CanAppTemplate.Infrastructure.csproj" />
     <Project Path="src/CanAppTemplate.WebAPI/CanAppTemplate.WebAPI.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CanAppTemplate.Tests/CanAppTemplate.Tests.csproj" />
+  </Folder>
   <Folder Name="/Solution Items/">
     <File Path="Directory.Build.props" />
     <File Path="Directory.Packages.props" />
+    <File Path="global.json" />
     <File Path="nuget.config" />
     <File Path="README.md" />
   </Folder>

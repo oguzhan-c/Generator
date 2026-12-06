@@ -239,6 +239,19 @@ Açılışta veritabanına ne yapılacağı `Database:StartupMode` ile belirleni
 
 İlk migration'ı ekledikten sonra Development'ı da `Migrate` yap; `Recreate` açıkken migration varsa açılışta uyarı yazılır.
 
+## Testler
+
+`tests/CanAppTemplate.Tests` xUnit v3 test projesidir; örnek olarak `Check` kontrollerinin testleri vardır.
+
+```bash
+dotnet test                       # çözümdeki bütün testler
+```
+
+Kendi entity ve handler testlerini bu projeye ekle. Application ya da WebAPI'yi test etmek için projeyi referans ver;
+hazır yardımcılar için `CanFx.Testing` (sahte saat, sahte kullanıcı), `CanFx.Testing.EntityFrameworkCore` (bellek içi
+SQLite) ve `CanFx.Testing.AspNetCore` (test kimlik doğrulaması) paketlerini ekle. İstemiyorsan `tests` klasörünü ve
+çözüm dosyasındaki `/tests/` bölümünü sil.
+
 ## Docker
 
 ```bash
