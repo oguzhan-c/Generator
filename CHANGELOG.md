@@ -7,12 +7,6 @@ Bu dosya [Keep a Changelog](https://keepachangelog.com/tr-TR/1.1.0/) biçiminded
 Yayın: `## [Unreleased]` altındakileri `## [x.y.z] - YYYY-AA-GG` başlığına taşı, `Directory.Build.props`'taki
 `VersionPrefix`'i bir sonraki sürüme al, commit'le ve `vx.y.z` etiketini push et.
 
-### Kaldırıldı
-
-- Rider: eski (Swing) rapor tasarımcısı kaldırıldı; `.cfxreport` dosyaları yalnızca gömülü web tasarımcıda açılır
-  (tarayıcı bileşeni kapalıysa düz JSON olarak).
-
-
 ## [Unreleased]
 
 ### Eklendi
@@ -56,6 +50,11 @@ Yayın: `## [Unreleased]` altındakileri `## [x.y.z] - YYYY-AA-GG` başlığına
   the required property 'IsDeleted'").
 - Şablon CanFx 0.6.1 ile: PostgreSQL / SQL Server seçilen projelerde açılışta seed sırasında
   "'NpgsqlRetryingExecutionStrategy' does not support user-initiated transactions" hatası giderildi.
+
+### Kaldırıldı
+
+- Rider: eski (Swing) rapor tasarımcısı kaldırıldı; `.cfxreport` dosyaları yalnızca gömülü web tasarımcıda açılır
+  (tarayıcı bileşeni kapalıysa düz JSON olarak).
 
 ## [0.8.0] - 2026-11-29
 
