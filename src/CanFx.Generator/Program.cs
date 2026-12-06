@@ -82,6 +82,7 @@ int New(Arguments a)
             ("EmailTwoFactor", "Security: 2FA (email code)", true),
             ("Passkey", "Security: Passkey (WebAuthn)", true),
             ("ExternalLogin", "Security: External login (Google, Microsoft, GitHub)", false),
+            ("Captcha", "Security: Captcha (Turnstile, hCaptcha, reCAPTCHA)", false),
             ("MultiTenancy", "Tenancy: Multi-tenancy", false),
             ("Redis", "Infrastructure: Redis", false),
             ("EventBus", "Infrastructure: Event bus + outbox", false),
@@ -95,6 +96,7 @@ int New(Arguments a)
             ("Settings", "Module: Settings", false),
             ("Reporting", "Module: Reporting", false),
             ("OpenTelemetry", "Infrastructure: OpenTelemetry", false),
+            ("Kvkk", "Compliance: KVKK reminder", true),
             ("Postman", "Development: Postman sync", true),
         ];
         IReadOnlyList<string> chosen = MultiSelect($"Hangi {G("özellikler")}?", options.Select(o => (o.Label, o.Default)).ToList());
@@ -1071,7 +1073,7 @@ static string Help() => """
         report                    Rapor tasarımcısı (Rider eklentisi de bunu kullanır; canfxgen report --help)
         add / remove feature <Ad> Şablon özelliğini sonradan ekler / çıkarır: redis, search, event-bus, hangfire,
                                   file-storage, realtime, sms, open-telemetry, postman, audit-trail, settings,
-                                  reporting, otp, email-two-factor, passkey, external-login, multi-tenancy, resilience
+                                  reporting, otp, email-two-factor, passkey, external-login, captcha, multi-tenancy, resilience, kvkk
                                   (paket, kayıt, appsettings, docker-compose birlikte). Event bus broker'sız kurulur:
                                   Kafka / RabbitMQ / Azure Service Bus'ı elle eklersin (EventBusServiceRegistration.cs TODO).
                                   --preview: değişiklikleri göster, yazma

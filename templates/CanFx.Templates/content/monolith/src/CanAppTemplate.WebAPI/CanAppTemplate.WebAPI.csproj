@@ -16,6 +16,9 @@
     <PackageReference Include="CanFx.Localization" />
     <PackageReference Include="CanFx.Logging.Serilog" />
     <PackageReference Include="CanFx.DevServices" />
+<!--#if (Kvkk)-->
+    <PackageReference Include="CanFx.Kvkk" />
+<!--#endif-->
 <!--#if (Postman)-->
     <PackageReference Include="CanFx.WebApi.Postman" />
 <!--#endif-->

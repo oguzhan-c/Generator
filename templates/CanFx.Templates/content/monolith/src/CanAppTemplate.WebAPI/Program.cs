@@ -10,6 +10,9 @@ using CanFx.Caching.Redis;
 using CanFx.EventBus;
 #endif
 using CanFx.DevServices;
+#if (Kvkk)
+using CanFx.Kvkk;
+#endif
 using CanFx.Localization;
 using CanFx.Logging.Serilog;
 #if (OpenTelemetry)
@@ -38,6 +41,9 @@ using CanFx.Settings;
 using CanFx.Settings.AspNetCore;
 #endif
 using CanFx.WebApi.Caching;
+#if (Captcha)
+using CanFx.WebApi.Captcha;
+#endif
 using CanFx.WebApi.Features;
 using CanFx.WebApi.DependencyInjection;
 #if (ExternalLogin)
@@ -170,6 +176,10 @@ builder.Services.AddCanReporting().AddReportJobs(o => o.MailFrom = config["Mail:
 // HTTP: hız sınırı, idempotency, çıktı önbelleği + ETag + sıkıştırma, API sürümleri, OpenAPI.
 builder.Services.AddCanRateLimiting(o => config.GetSection("RateLimiting").Bind(o, b => b.ErrorOnUnknownConfiguration = true));
 builder.Services.AddCanIdempotency();
+#if (Captcha)
+// Bot koruması (giriş, kayıt, şifre sıfırlama uçlarında [RequireCaptcha]): appsettings → Captcha. Enabled: false iken uçlar doğrudan çalışır.
+builder.Services.AddCanCaptcha(o => config.GetSection("Captcha").Bind(o));
+#endif
 builder.Services.AddCanHttpCaching();
 builder.Services.AddCanApiVersioning(o =>
 {
@@ -191,6 +201,11 @@ builder.Services.AddCanOpenApi(o =>
 builder.Services.AddCanPostmanSync(config);
 #endif
 builder.Services.AddCanFeatureFlags(config.GetSection("Features"));
+#if (Kvkk)
+// KVKK hatırlatıcısı: yalnızca Production'da, açılışta log'a tek bir uyarı yazar (gözden geçirilmemiş konular). Davranışı
+// değiştirmez, hukuki görüş değildir. Gözden geçirdiğin konuyu appsettings → Kvkk:Acknowledged altında kapat.
+builder.Services.AddCanKvkkAdvisor(o => o.Bind(config.GetSection("Kvkk")));
+#endif
 
 // İsteğe bağlı (varsayılan KAPALI): istek aktivite logu, güvenlik başlıkları, CORS, CSRF.
 bool activityLog = config.GetValue("RequestActivityLog:Enabled", false);
@@ -291,6 +306,9 @@ app.UseCanSecurityStampValidation();    // şifre/2FA değişti: eski token'lar 
 app.UseCanPermissionResolution();       // roller / yetkiler token'dan değil veritabanından (önbellekli): değişiklik hemen geçerli
 app.UseCanLogEnrichment();              // loglara UserId / TenantId
 app.UseCanRateLimiting();
+#if (Captcha)
+app.UseCanCaptcha();                    // [RequireCaptcha] uçlarında X-Captcha-Token doğrulaması
+#endif
 app.UseAuthorization();
 if (activityLog)
     app.UseCanRequestActivityLog();

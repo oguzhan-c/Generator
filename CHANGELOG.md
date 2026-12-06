@@ -17,6 +17,15 @@ Yayın: `## [Unreleased]` altındakileri `## [x.y.z] - YYYY-AA-GG` başlığına
 
 ### Eklendi
 
+- Rider: rapor tasarımcısı Türkçe açılabilir. Dil IDE'nin dilidir; IDE İngilizceyse sistemin dili kullanılır
+  (`-Dcanfx.designer.locale=tr|en` ile elle seçilir). Çevirisi olmayan dilde arayüz İngilizce kalır.
+- Şablon / canfxgen / Rider: `Kvkk` seçeneği (varsayılan açık): `CanFx.Kvkk` hatırlatıcısı. Uygulama Production'da açılırken
+  gözden geçirilmemiş KVKK konularını log'a tek uyarı olarak yazar; davranışı değiştirmez, hukuki görüş değildir. Konular
+  appsettings → `Kvkk:Acknowledged` ile kapatılır. Sonradan `canfxgen add feature kvkk` / `remove feature kvkk`.
+- Şablon / canfxgen / Rider: `Captcha` seçeneği (Cloudflare Turnstile, hCaptcha, Google reCAPTCHA). Giriş, kayıt ve şifre
+  sıfırlama uçlarına `[RequireCaptcha]` eklenir; `GET /api/auth/captcha` istemciye sağlayıcıyı, site anahtarını ve başlık
+  adını verir; ayarlar appsettings → `Captcha` (kapalı gelir, canlıda `Captcha__Enabled=true` ve `Captcha__SecretKey`).
+  Seçilmezse hiçbir kod üretilmez. Sonradan `canfxgen add feature captcha`.
 - Şablon: `tests/{Ad}.Tests` test projesi (xUnit v3, örnek `Check` testleri) ve `global.json` (Microsoft Testing
   Platform); `dotnet test` çözümdeki testleri çalıştırır. `verify-templates.sh` üretilen çözümlerin testlerini de koşar.
 - Rider: **Report for {Entity}...** ilişkili entity'ler varsa önce **Related Data** penceresini açar: her ilişki için alınacak

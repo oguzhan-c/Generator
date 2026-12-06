@@ -106,7 +106,7 @@ Yeni proje ekranındaki tüm özellikler sonradan eklenip çıkarılabilir (Ride
   ile) kurulur, broker'ı sen eklersin. Adımlar `Infrastructure/Messaging/EventBusServiceRegistration.cs` içindeki
   TODO'da; paket, appsettings ve docker-compose satırları ilgili dosyalarda TODO olarak hazır.
 - Modüller (tablo ekler; migration kullanıyorsan yeni migration): `audit-trail`, `settings`, `reporting`
-- Kimlik (tabloları her projede var, migration gerekmez): `otp`, `email-two-factor`, `passkey`, `external-login`
+- Kimlik (tabloları her projede var, migration gerekmez): `otp`, `email-two-factor`, `passkey`, `external-login`, `kvkk` (canlıda açılışta KVKK hatırlatmalarını log'a yazar; yalnızca uyarır), `captcha` (giriş / kayıt / şifre sıfırlama uçlarında bot koruması; kapalı gelir, appsettings → `Captcha`)
 - `multi-tenancy`: kod eklenir ama mevcut verinin tenant'lara atanması sende; çıkarılırsa tüm tenant'ların verisi
   herkese görünür olur. Veriyle ilgili sonuçlar önizlemede uyarı olarak gösterilir.
 

@@ -155,6 +155,16 @@ internal class ReportWebDesignerPanel(
     private fun optionalResource(name: String): String =
         ReportWebDesignerPanel::class.java.getResourceAsStream("/canfx-designer/$name")?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
 
+    /**
+     * Tasarımcının arayüz dili: `-Dcanfx.designer.locale=tr|en` verilmişse o; yoksa IDE'nin dili, IDE İngilizceyse sistemin dili.
+     * Çevirisi olmayan dilde arayüz İngilizce kalır (i18n.js).
+     */
+    private fun locale(): String {
+        val forced = System.getProperty("canfx.designer.locale")?.trim().orEmpty()
+        val language = forced.ifEmpty { com.intellij.DynamicBundle.getLocale().language.takeIf { it != "en" } ?: java.util.Locale.getDefault().language }
+        return language.lowercase().filter { it in 'a'..'z' }.take(2).ifEmpty { "en" }
+    }
+
     /** Tek parça sayfa: stil ve betikler içine gömülür (eklenti arşivinden dosya yolu verilemez). */
     private fun page(): String = buildString {
         append("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><style>")
@@ -165,12 +175,14 @@ internal class ReportWebDesignerPanel(
         append("</script><script>")
         append(optionalResource("templates.js"))
         append("</script><script>")
+        append(optionalResource("i18n.js"))
+        append("</script><script>")
         append(resource("designer.js"))
         append("</script><script>")
         append("(function () {\n")
         append("  function post(message) { ").append(query.inject("JSON.stringify(message)")).append(" }\n")
         append("  window.canfxDesigner = CanFxDesigner.mount(document.getElementById('designer'), {\n")
-        append("    report: {}, theme: '").append(theme()).append("', themeToggle: false,\n")
+        append("    report: {}, theme: '").append(theme()).append("', themeToggle: false, locale: '").append(locale()).append("',\n")
         append("    exportFormats: ['Pdf', 'Html', 'Xlsx', 'Docx', 'Xls', 'Rtf', 'Text', 'Csv'],\n")
         append("    onChange: function (json) { post({ type: 'change', json: json }); },\n")
         append("    onSave: function (json) { post({ type: 'save', json: json }); },\n")

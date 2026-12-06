@@ -8,6 +8,9 @@ using CanFx.Security.Passkeys;
 #endif
 using CanFx.WebApi;
 using CanFx.WebApi.Caching;
+#if (Captcha)
+using CanFx.WebApi.Captcha;
+#endif
 using CanFx.WebApi.Controllers;
 using CanFx.WebApi.DependencyInjection;
 using CanFx.WebApi.RateLimiting;
@@ -104,6 +107,11 @@ public class AuthController : BaseController
 #endif
 
     public sealed record AuthFeatures(bool Passkeys);
+#if (Captcha)
+
+    /// <summary>İstemcinin captcha bileşeni için gerekenler.</summary>
+    public sealed record CaptchaSettings(bool Enabled, string Provider, string? SiteKey, string Header);
+#endif
 
 #if (TwoFactor)
     /// <summary>E-posta ve şifre ile giriş. İki adımlı doğrulama açıksa ikinci adım istenir; değilse token'lar cookie'ye yazılır.</summary>
@@ -113,6 +121,9 @@ public class AuthController : BaseController
     [HttpPost("login")]
     [AllowAnonymous]
     [EnableRateLimiting(CanRateLimitPolicies.Auth)]
+#if (Captcha)
+    [RequireCaptcha(Action = "login")]
+#endif
     public async Task<IResult> Login([FromBody] LoginRequest body, CancellationToken ct)
     {
         LoggedResponse login = await Mediator.Send(new LoginCommand(body.Email, body.Password, _clients.Create(HttpContext, body.DeviceId, body.DeviceName)), ct);
@@ -189,6 +200,14 @@ public class AuthController : BaseController
 #else
     public IResult Features() => TypedResults.Ok(new AuthFeatures(Passkeys: false));
 #endif
+#if (Captcha)
+
+    /// <summary>Captcha bileşeni için bilgiler: açık mı, sağlayıcı, site anahtarı ve belirtecin gönderileceği başlık.</summary>
+    [HttpGet("captcha")]
+    [AllowAnonymous]
+    public IResult Captcha([FromServices] CanCaptchaOptions options, [FromServices] IConfiguration config) =>
+        TypedResults.Ok(new CaptchaSettings(options.Enabled, options.Provider.ToString(), config["Captcha:SiteKey"], options.HeaderName));
+#endif
 #if (Passkey)
 
     /// <summary>Passkey ile girişin ilk adımı: tarayıcıya verilecek seçenekler (challenge).</summary>
@@ -226,6 +245,9 @@ public class AuthController : BaseController
     [HttpPost("register")]
     [AllowAnonymous]
     [EnableRateLimiting(CanRateLimitPolicies.Auth)]
+#if (Captcha)
+    [RequireCaptcha(Action = "register")]
+#endif
     public async Task<IResult> Register([FromBody] RegisterRequest body, CancellationToken ct) =>
         TypedResults.Ok(await Mediator.Send(new RegisterCommand(body.Email, body.Password, body.FirstName, body.LastName, body.PhoneNumber, body.MarketingConsent), ct));
 
@@ -254,6 +276,9 @@ public class AuthController : BaseController
     [HttpPost("forgot-password")]
     [AllowAnonymous]
     [EnableRateLimiting(CanRateLimitPolicies.Sensitive)]
+#if (Captcha)
+    [RequireCaptcha(Action = "forgot_password")]
+#endif
     public async Task<IResult> ForgotPassword([FromBody] EmailRequest body, CancellationToken ct)
     {
         await Mediator.Send(new ForgotPasswordCommand(body.Email), ct);

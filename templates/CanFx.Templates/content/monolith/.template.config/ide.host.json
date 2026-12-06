@@ -71,6 +71,22 @@
       "persistenceScope": "templateGroup"
     },
     {
+      "id": "Captcha",
+      "name": {
+        "text": "Security: Captcha (Turnstile, hCaptcha, reCAPTCHA)"
+      },
+      "isVisible": true,
+      "persistenceScope": "templateGroup"
+    },
+    {
+      "id": "Kvkk",
+      "name": {
+        "text": "Compliance: KVKK reminder"
+      },
+      "isVisible": true,
+      "persistenceScope": "templateGroup"
+    },
+    {
       "id": "Resilience",
       "name": {
         "text": "Infrastructure: Resilience (retry, circuit breaker)"

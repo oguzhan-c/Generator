@@ -29,6 +29,16 @@
 //#else
     "ExternalLogin": false,
 //#endif
+//#if (Captcha)
+    "Captcha": true,
+//#else
+    "Captcha": false,
+//#endif
+//#if (Kvkk)
+    "Kvkk": true,
+//#else
+    "Kvkk": false,
+//#endif
 //#if (Redis)
     "Redis": true,
 //#else

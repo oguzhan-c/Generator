@@ -987,6 +987,9 @@ public sealed class CrudGeneratorTests
         Assert.Equal("EventBus", FeaturePatcher.Normalize("event-bus"));
         Assert.Equal("Search", FeaturePatcher.Normalize("elasticsearch"));
         Assert.Equal("Redis", FeaturePatcher.Normalize("REDIS"));
+        Assert.Equal("Captcha", FeaturePatcher.Normalize("captcha"));
+        Assert.Equal("Kvkk", FeaturePatcher.Normalize("kvkk"));
+        Assert.Equal("Captcha", FeaturePatcher.Normalize("recaptcha"));
         Assert.Throws<GeneratorException>(() => FeaturePatcher.Normalize("mongodb"));
 
         using var solution = new TestSolution();

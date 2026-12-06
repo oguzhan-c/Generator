@@ -39,6 +39,9 @@
     <PackageVersion Include="CanFx.EventBus.AzureServiceBus" Version="$(CanFxVersion)" />
     Ayrıntı: Infrastructure/Messaging/EventBusServiceRegistration.cs -->
 <!--#endif-->
+<!--#if (Kvkk)-->
+    <PackageVersion Include="CanFx.Kvkk" Version="$(CanFxVersion)" />
+<!--#endif-->
 <!--#if (Resilience)-->
     <PackageVersion Include="CanFx.Resilience" Version="$(CanFxVersion)" />
     <PackageVersion Include="CanFx.Resilience.Http" Version="$(CanFxVersion)" />

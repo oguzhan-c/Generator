@@ -91,6 +91,13 @@
       "datatype": "bool",
       "defaultValue": "false"
     },
+    "Captcha": {
+      "type": "parameter",
+      "displayName": "Security: Captcha (Turnstile, hCaptcha, reCAPTCHA)",
+      "description": "Bot protection on sign-in, sign-up and password reset: the client sends the provider's token in the X-Captcha-Token header. Off until you set Captcha:Enabled and the secret key. Can be added or removed later (canfxgen add feature captcha).",
+      "datatype": "bool",
+      "defaultValue": "false"
+    },
     "Redis": {
       "type": "parameter",
       "displayName": "Infrastructure: Redis",
@@ -174,6 +181,13 @@
       "description": "Exports traces and metrics over OTLP (Aspire dashboard).",
       "datatype": "bool",
       "defaultValue": "false"
+    },
+    "Kvkk": {
+      "type": "parameter",
+      "displayName": "Compliance: KVKK reminder",
+      "description": "Writes a single warning to the log when the app starts in Production, listing the personal-data topics that have not been reviewed yet (privacy notice, cookie consent, VERBIS, data security, 72-hour breach notice, transfers abroad, retention ...). It only reminds: it never changes behaviour and is not legal advice. Topics are closed in appsettings (Kvkk:Acknowledged). Can be added or removed later (canfxgen add feature kvkk).",
+      "datatype": "bool",
+      "defaultValue": "true"
     },
     "Postman": {
       "type": "parameter",

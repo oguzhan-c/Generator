@@ -19,7 +19,7 @@ public static partial class FeaturePatcher
     public static readonly IReadOnlyList<string> Supported =
     [
         "Redis", "Search", "EventBus", "Hangfire", "FileStorage", "Realtime", "Sms", "OpenTelemetry", "Postman", "AuditTrail", "Settings", "Reporting",
-        "Otp", "EmailTwoFactor", "Passkey", "ExternalLogin", "MultiTenancy", "Resilience",
+        "Otp", "EmailTwoFactor", "Passkey", "ExternalLogin", "MultiTenancy", "Resilience", "Captcha", "Kvkk",
     ];
 
     /// <summary>Değişiklik tablo ekliyor / çıkarıyor mu.</summary>
@@ -68,6 +68,12 @@ public static partial class FeaturePatcher
         ("EventBus", false) =>
             "Event bus kaldırılıyor: elle eklediğin broker (paket, kayıt, appsettings, docker-compose) satırları yerleştirilemezse TODO " +
             "olarak işaretlenir; onları da kaldır. Outbox'ta yayınlanmamış mesajlar varsa önce yayınlanmasını bekle.",
+        ("Kvkk", true) =>
+            "KVKK hatırlatıcısı eklendi: yalnızca Production'da açılışta log'a uyarı yazar, davranışı değiştirmez, hukuki görüş değildir. " +
+            "Gözden geçirdiğin konuları appsettings → Kvkk:Acknowledged altında kapat.",
+        ("Captcha", true) =>
+            "Captcha eklendi ama kapalı: appsettings → Captcha:SiteKey yaz; canlıda Captcha__Enabled=true ve Captcha__SecretKey ver. " +
+            "İstemci belirteci X-Captcha-Token başlığında göndermeli (giriş, kayıt, şifre sıfırlama); ayarları GET /api/auth/captcha verir.",
         ("Otp", true) or ("EmailTwoFactor", true) or ("Passkey", true) or ("ExternalLogin", true) =>
             "Kimlik uçları eklendi; AuthController / AccountController'ı elle değiştirdiysen yerleştirilemeyen parçalar dosyanın başında TODO olarak yazıldı.",
         _ => null,
@@ -101,6 +107,8 @@ public static partial class FeaturePatcher
             "external" or "oauth" or "social" or "sociallogin" => "ExternalLogin",
             "tenancy" or "tenant" or "tenants" or "multitenant" => "MultiTenancy",
             "retry" or "polly" or "circuitbreaker" => "Resilience",
+            "kvkkadvisor" or "kvkkreminder" or "gdpr" or "privacy" => "Kvkk",
+            "turnstile" or "hcaptcha" or "recaptcha" or "botprotection" => "Captcha",
             _ => throw new GeneratorException($"Bilinmeyen özellik: '{feature}'. Desteklenenler: {string.Join(", ", Supported.Select(s => s.ToLowerInvariant()))}."),
         };
     }
@@ -157,6 +165,8 @@ public static partial class FeaturePatcher
             ["OpenTelemetry"] = Flag(Package("CanFx.Observability.OpenTelemetry")),
             ["Postman"] = Flag(Package("CanFx.WebApi.Postman")),
             ["Resilience"] = Flag(Package("CanFx.Resilience.Http")),
+            ["Kvkk"] = Flag(Package("CanFx.Kvkk")),
+            ["Captcha"] = Flag(ReadIf(Path.Combine(layout.WebApi, "Program.cs")).Contains("AddCanCaptcha", StringComparison.Ordinal)),
         };
     }
 

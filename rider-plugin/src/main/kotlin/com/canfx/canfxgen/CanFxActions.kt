@@ -301,13 +301,15 @@ class FeaturesDialog(project: Project, private val current: Map<String, Any?>, v
             "external-login" to "Security: External login (Google ...)",
             "multi-tenancy" to "Tenancy: Multi-tenancy (existing data must be assigned to tenants)",
             "resilience" to "Resilience (retry, circuit breaker for HttpClients)",
+            "captcha" to "Security: Captcha (Turnstile, hCaptcha, reCAPTCHA on sign-in / sign-up)",
+            "kvkk" to "Compliance: KVKK reminder (warns in the log at production start; changes nothing)",
         )
         val FEATURE_OPTION = mapOf(
             "redis" to "Redis", "search" to "Search", "event-bus" to "EventBus", "hangfire" to "Hangfire", "file-storage" to "FileStorage",
             "realtime" to "Realtime", "sms" to "Sms", "open-telemetry" to "OpenTelemetry", "postman" to "Postman",
             "audit-trail" to "AuditTrail", "settings" to "Settings", "reporting" to "Reporting",
             "otp" to "Otp", "email-two-factor" to "EmailTwoFactor", "passkey" to "Passkey", "external-login" to "ExternalLogin",
-            "multi-tenancy" to "MultiTenancy", "resilience" to "Resilience",
+            "multi-tenancy" to "MultiTenancy", "resilience" to "Resilience", "captcha" to "Captcha", "kvkk" to "Kvkk",
         )
 
         fun isOn(current: Map<String, Any?>, key: String): Boolean {

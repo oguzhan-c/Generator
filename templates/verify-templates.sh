@@ -63,7 +63,8 @@ if reporting:
     sources.append(f'    <add key="canfx-reporting-local" value="{reporting}" />')
     mappings.append('    <packageSource key="canfx-reporting-local">\n      <package pattern="CanFx.Reporting*" />\n    </packageSource>')
 elif core:
-    mappings.append('    <packageSource key="nuget.org">\n      <package pattern="CanFx.Reporting*" />\n    </packageSource>')
+    # nuget.org eşlemesi dosyada zaten var: aynı anahtar iki kez yazılamaz, desen var olan eşlemeye eklenir.
+    text = text.replace('      <package pattern="*" />', '      <package pattern="*" />\n      <package pattern="CanFx.Reporting*" />', 1)
 text = text.replace("  </packageSources>", "\n".join(sources) + "\n  </packageSources>", 1)
 text = text.replace("  </packageSourceMapping>", "\n".join(mappings) + "\n  </packageSourceMapping>", 1)
 open(path, "w", encoding="utf-8").write(text)
@@ -122,7 +123,7 @@ variant Minimal sqlite --IdKeyType int --Otp false --EmailTwoFactor false --Pass
 variant Full postgres --MultiTenancy true --ExternalLogin true --Redis true --EventBus true --Hangfire true \
   --FileStorage true --Search true --Realtime true --Sms true --Settings true --Reporting true --OpenTelemetry true
 variant Tenant sqlserver --IdKeyType long --ExternalLogin true --MultiTenancy true --Settings true --Hangfire true \
-  --EventBus true --Resilience true
+  --EventBus true --Resilience true --Captcha true
 # Tire ve nokta içeren ad: proje referansları, namespace'ler ve docker/bucket adları tutarlı olmalı
 variant My-Shop.Api none --IdKeyType int --Redis true --FileStorage true --Otp false --Passkey false   # 2FA yalnızca e-posta
 # Kimlik özelliklerinin kalan bileşimi: yalnızca OTP + dış hesapla giriş (kapalı özelliklerin kodu üretilmez); adın son
@@ -252,6 +253,9 @@ CS
     run_cangen add feature external-login
     run_cangen add feature multi-tenancy                      # sütun ekler; veri taşıma kullanıcıda
     run_cangen add feature resilience
+    run_cangen remove feature kvkk                            # varsayılan açık gelir: çıkar ve geri ekle
+    run_cangen add feature kvkk
+    run_cangen add feature captcha                            # giriş / kayıt uçlarına [RequireCaptcha]; kapalı gelir
     run_cangen add feature event-bus                          # outbox tabloları; broker yok (TODO)
     run_cangen generate report-source Brand --report Markalar # rapor kaynağı (işaret, yamayla gelen şablondan) + rapor dosyası
     run_cangen generate report-source Tag --name etiketler --fields "Name" --captions "Name=Etiket"   # int anahtar, denetimsiz
