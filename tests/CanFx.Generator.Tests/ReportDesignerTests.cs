@@ -2,6 +2,7 @@
 using CanFx.Generator.Engine;
 using CanFx.Reporting;
 using CanFx.Reporting.Documents;
+using PageOrientation = CanFx.Reporting.Documents.PageOrientation;
 
 namespace CanFx.Generator.Tests;
 

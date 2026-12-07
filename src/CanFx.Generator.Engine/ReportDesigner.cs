@@ -4,6 +4,7 @@ using System.Text.Json;
 using CanFx.FakeData;
 using CanFx.Reporting;
 using CanFx.Reporting.Documents;
+using PageOrientation = CanFx.Reporting.Documents.PageOrientation;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;

@@ -1,6 +1,7 @@
 // ReportAutoLayout.cs: veri kaynağının şemasından otomatik rapor: alan seçimi ve sırası, sütun genişlikleri, gruplar, toplamlar.
 using CanFx.Reporting;
 using CanFx.Reporting.Documents;
+using PageOrientation = CanFx.Reporting.Documents.PageOrientation;
 
 namespace CanFx.Generator.Engine;
 
