@@ -328,6 +328,7 @@ app.MapCanSettings("/api/settings", o => o.AdminRole = Roles.Admin);
 #endif
 #if (Reporting)
 app.MapCanReporting("/api/reporting", o => o.AdminRole = Roles.Admin); // kaynaklar, çalıştır, dışa aktar, kayıtlı raporlar, belge raporları
+app.MapCanReportingUi("/reporting");   // hazır sayfalar: /reporting (görüntüleyici, tasarımcı, pivot, gösterge paneli); giriş ister
 #endif
 app.MapFallback("/api/{**path}", () => TypedResults.NotFound()).ExcludeFromDescription(); // bilinmeyen API adresleri 404
 #if (Realtime)

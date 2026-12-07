@@ -9,7 +9,12 @@ Yayın: `## [Unreleased]` altındakileri `## [x.y.z] - YYYY-AA-GG` başlığına
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-06
+
 ### Eklendi
+
+- Şablon: raporlama seçiliyse web arayüzü hazır gelir: `app.MapCanReportingUi("/reporting")` (görüntüleyici, tasarımcı, pivot,
+  gösterge paneli; giriş ister). CanFx 0.7.0 ve CanFx.Reporting 0.8.0.
 
 - Rider: rapor tasarımcısı Türkçe açılabilir. Dil IDE'nin dilidir; IDE İngilizceyse sistemin dili kullanılır
   (`-Dcanfx.designer.locale=tr|en` ile elle seçilir). Çevirisi olmayan dilde arayüz İngilizce kalır.

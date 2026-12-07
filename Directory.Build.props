@@ -13,21 +13,21 @@
       Sürüm: canfxgen (CanFx.Generator) ve proje şablonu (CanFx.Templates) bu sürümle yayınlanır. CanFx paketlerinden
       bağımsızdır (CanFx: github.com/oguzhan-c/Core). CI etiketli derlemede sürümü etiketten alır (v0.2.0 → 0.2.0).
     -->
-    <VersionPrefix>0.8.0</VersionPrefix>
+    <VersionPrefix>0.9.0</VersionPrefix>
 
     <!--
       Şablonla oluşturulan projelerin kullandığı CanFx paket sürümü (nuget.org). Yeni CanFx sürümü çıkınca burası
       güncellenir ve şablon yeniden yayınlanır. Yayınlanmamış Core paketleriyle denemek için: CANFX_VERSION ve
       CANFX_FEED ortam değişkenleri (build/pack-local.sh, templates/verify-templates.sh).
     -->
-    <CanFxVersion>0.6.1</CanFxVersion>
+    <CanFxVersion>0.7.0</CanFxVersion>
     <CanFxVersion Condition="'$(CANFX_VERSION)' != ''">$(CANFX_VERSION)</CanFxVersion>
     <!--
       Raporlama paketlerinin (CanFx.Reporting.*) sürümü: ayrı repo (github.com/oguzhan-c/Reporting), Core'dan bağımsız.
       Şablon (Reporting seçeneği açıkken) ve canfxgen report bu sürümü kullanır. Yayınlanmamış raporlama paketleriyle denemek için:
       CANFX_REPORTING_VERSION ve CANFX_REPORTING_FEED.
     -->
-    <CanFxReportingVersion>0.7.0</CanFxReportingVersion>
+    <CanFxReportingVersion>0.8.0</CanFxReportingVersion>
     <CanFxReportingVersion Condition="'$(CANFX_REPORTING_VERSION)' != ''">$(CANFX_REPORTING_VERSION)</CanFxReportingVersion>
     <!-- canfxgen de CanFx.FakeData ve CanFx.Reporting.Documents'ı kullanır: yerel paketlerle derlemek için CANFX_FEED /
          CANFX_REPORTING_FEED (klasör). -->
